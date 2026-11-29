@@ -23,11 +23,11 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const within = (promise, ms, what) => Promise.race([promise, new Promise((_, rej) => setTimeout(() => rej(new Error('timed out: ' + what)), ms))]);
 const same = (a, b, what) => { if (JSON.stringify(a) !== JSON.stringify(b)) throw new Error(what + ': expected ' + JSON.stringify(b) + ' got ' + JSON.stringify(a)); };
 
-function mk(user) {
+function mk(user, delayMs = 0) {
     return new Echo.default({
         broadcaster: 'reverb', key: KEY, wsHost: '127.0.0.1', wsPort: WS_PORT, wssPort: WS_PORT,
         forceTLS: false, enabledTransports: ['ws'], authEndpoint: '/broadcasting/auth',
-        auth: { headers: { 'X-User': user } },
+        auth: { headers: { 'X-User': user, 'X-Delay': String(delayMs) } },
     });
 }
 
@@ -86,7 +86,60 @@ async function check(name, body) {
     document.getElementById('log').appendChild(li);
 }
 
+// ADR-0042 A4 (run.php ... --a4): the gateway has 6 public names, 3 of them kept for connections that proved who they are.
+async function runA4() {
+    const F = mk('');
+    const filler = ['fill.0', 'fill.1', 'fill.2'].map((n) => F.channel(n));
+
+    await check('A4: visitors can take the part of the public budget that is not kept back', async () => {
+        await Promise.all(filler.map(ready));
+    });
+
+    await check('A4: a new public name for an anonymous visitor waits for a signature that never comes, then is refused', async () => {
+        const V = mk('');
+        const t0 = performance.now();
+        const ch = V.channel('news.anon');
+        const err = await within(new Promise((resolve) => ch.subscription.bind('pusher:subscription_error', resolve)), 12000, 'the refusal');
+        const waited = performance.now() - t0;
+        if (ch.subscription.subscribed) throw new Error('joined a name the budget has no room for');
+        same(err.type, 'LimitReached', 'the refusal');
+        if (waited < 4000) throw new Error('refused after ' + Math.round(waited) + ' ms: it did not wait for a signature');
+        if (waited > 9000) throw new Error('refused only after ' + Math.round(waited) + ' ms');
+        V.disconnect();
+    });
+
+    await check('A4: a name that is already held is joinable by a visitor with the budget full for visitors', async () => {
+        const V = mk('');
+        const ch = V.channel('fill.0');
+        await ready(ch);
+        V.disconnect();
+    });
+
+    await check('A4: a signed-in page whose public subscribe goes out before its slow auth route has answered gets both channels', async () => {
+        const S = mk('ada', 1500);
+        const t0 = performance.now();
+        const pub = S.channel('news.signed');   // pusher-js sends this subscribe at once
+        const priv = S.private('chat.55');      // and this one only after /broadcasting/auth has answered, 1.5 s later
+        await Promise.all([ready(priv), ready(pub)]);
+        const took = performance.now() - t0;
+        if (took < 1400) throw new Error('both subscribed after ' + Math.round(took) + ' ms: the auth route had not answered yet');
+        same(S.connectionStatus(), 'connected', 'the connection is still open');
+        const got = next(pub, '.News');
+        subscribers(await emit('news.signed', 'News', { n: 1 }), 1, 'subscribers of news.signed');
+        same(await got, { n: 1 }, 'payload on the public channel that waited');
+        S.disconnect();
+    });
+
+    F.disconnect();
+    document.getElementById('status').textContent = results.every((r) => r.ok) ? 'ALL OK' : 'FAILED';
+    await post('/result', results);
+}
+
 (async () => {
+    if (new URLSearchParams(location.search).get('a4') === '1') {
+        await runA4();
+        return;
+    }
     const A = mk('ada');
     const B = mk('bob');
 
