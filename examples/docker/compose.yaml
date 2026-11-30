@@ -1,5 +1,5 @@
 # wsrv quickstart: the daemon and a PHP worker, no compiler, no C++.
-#   docker compose up -d           # pulls ghcr.io/dimathjayasinghe/wsrvd:1.1.0 and builds the tiny PHP worker
+#   docker compose up -d           # pulls ghcr.io/dimathjayasinghe/wsrvd:1.1.1 and builds the tiny PHP worker
 #   docker compose up --build      # same, but also rebuilds the daemon image from this repository's source
 #   WSRV_VERSION=1.1.0 docker compose up -d   # another published version (1.1 or newer: see the token below; WSRV_CLIENT sets the PHP package's)
 #   then open http://localhost:8000 (a page served by the `web` service below) and press Connect, or connect any
@@ -25,7 +25,7 @@ services:
   # already there. The generator never overwrites, so a file of another form (a 1.0 token, which 1.1 refuses)
   # is removed first; a generated token is kept, so a second `up` does not rotate it.
   token-init:
-    image: ghcr.io/dimathjayasinghe/wsrvd:${WSRV_VERSION:-1.1.0}
+    image: ghcr.io/dimathjayasinghe/wsrvd:${WSRV_VERSION:-1.1.1}
     user: "10001:10001"
     entrypoint: ["/bin/sh", "-c"]
     command:
@@ -35,7 +35,7 @@ services:
     restart: "no"
 
   wsrvd:
-    image: ghcr.io/dimathjayasinghe/wsrvd:${WSRV_VERSION:-1.1.0}
+    image: ghcr.io/dimathjayasinghe/wsrvd:${WSRV_VERSION:-1.1.1}
     build:
       context: ../..
       dockerfile: docker/wsrvd.Dockerfile
