@@ -113,3 +113,17 @@ Blockers. A box is ticked only with the evidence next to it.
 - [x] CHANGELOG `[Unreleased]` renamed to `[1.1.0]` (#123), composer, CMake and image versions agree (`1.1.0` in `CMakeLists.txt`, `Version.php` and the tag).
 
 Known and stated (not blockers): presence is per daemon (no backplane); a visitor can still use up the *public* budget unless the site lists its public channels exactly (the Echo guide says so); the Pusher HTTP API is not implemented; an integration test of the PHP binding on Windows and macOS runs the client only, not the gateway.
+
+## 8. Release readiness: 1.1.1 (written 2026-11-30)
+
+A patch release for one fix, listed under Security in the CHANGELOG: the daemon could stop delivering events to the worker after a burst of connections (ADR-0035 amendment A1, EC-N29), together with ADR-0042 amendment A4 (the public-channel reserve) that was already on `develop`. It is reached through `1.1.1-rc.1` (a candidate first, the stable tag with the same sources). A box is ticked only with the evidence next to it.
+
+- [x] The fix is on `develop` (#128, squash-merged 2026-11-30 as 8a8d0fc after all CI jobs of the pull request passed). The test `IpcServerTest.EventsLeftInTheQueueAreDeliveredWhenAnAnswerEndsAWriteBlock` failed 3 of 3 times on the 1.1.0 code (256 of 1001 events, then silence) and passes with the fix; the whole file passes under ThreadSanitizer.
+- [x] The 5,000-browser join storm of `bindings/php/tests/gateway_load` on the patched release-speed build: **10 of 10 runs clean** (5000 of 5000 ready, 0 connect failures, 0 subscribe failures, every connection gone at the end, no stall signature). On the unfixed build of the same kind 2 of 3 runs stalled.
+- [x] The PHP and Echo checks on the final sources (2026-11-30, `develop` at 8a8d0fc plus the version bump, a release-speed `wsrvd` built from them): `php tests/run.php` 251 passed, 0 failed; `interop.php`, `tcp_interop.php` and `pusher_interop.php` passed; `laravel_check.php` passed in the Laravel 13.43 image; in Chrome with the real `pusher-js` 8.6.0 and `laravel-echo` 2.6.3 the stand-in run passed 12 of 12, the `--a4` scenario 4 of 4, and the real Laravel 13 application 12 of 12.
+- [ ] All CI jobs green on `develop` and on `main` after the merge.
+- [ ] A candidate verified end to end from its published artifacts (image, package, checksums, attestation).
+- [ ] The stable release verified from its published artifacts.
+- [x] CHANGELOG `[Unreleased]` renamed to `[1.1.1]`; `CMakeLists.txt` and `Version.php` say `1.1.1`.
+
+Not blockers: the Docker Hub overview is pushed by the owner (`docker/HUB.md`); image tags in the README, the examples and the Kubernetes manifest move to `1.1.1` after the release exists.

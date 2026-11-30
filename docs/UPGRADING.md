@@ -2,6 +2,10 @@
 
 What to do when you move from one release to the next. The full list of changes is in [CHANGELOG.md](../CHANGELOG.md); this page is only what can break or needs a decision.
 
+## From 1.1.0 to 1.1.1
+
+Nothing to change: no setting, no protocol field and no API moved. Upgrade the `wsrvd` image or binary and the `wsrv/client` package to the same `1.1.1`. **Do it soon:** 1.1.1 fixes a stall in which the daemon stopped delivering events to the worker after a burst of connections, with no log line (CHANGELOG, Security). If you cannot upgrade at once, a worker that stops receiving events from a running daemon is fixed by restarting the worker.
+
 ## From 1.0 to 1.1
 
 **Do this before you start the new daemon:**
