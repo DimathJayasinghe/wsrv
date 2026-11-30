@@ -271,7 +271,16 @@ private:
             handle(*message);
         }
         if (!closed_ && out_.size() > 0) {
-            static_cast<void>(flush());  // one write for all the answers to this read
+            // One write for all the answers to this read. If the pump had stopped on a full
+            // socket (blocked_), this write may be the one that drains it, and it then drops the
+            // Write interest: the Write event that would have restarted the pump never comes.
+            // The events still in the backend wait on a wake-up that was spent long ago (the
+            // event fd is edge-triggered), so the pump is restarted here, as the Write event
+            // does (on_event). Found by the 5,000-browser join storm of the gateway load harness.
+            const bool was_blocked = blocked_;
+            if (flush() && was_blocked) {
+                pump();
+            }
         }
     }
 
