@@ -5,6 +5,8 @@
 //
 //   npm pack pusher-js laravel-echo      # in an empty directory; unpack both tarballs
 //   php tests/echo_browser/run.php /path/to/wsrvd /path/to/pusher-with-encryption.min.js /path/to/echo.iife.js
+//   ... the same, plus a 4th argument `--a4`, runs the public-channel reserve scenario (ADR-0042 A4) instead, on a gateway with
+//   a budget of 6 public names of which 3 are kept for signed-in users, so that the page can fill the part visitors may use
 //
 // It prints the address of a test page; open it in a browser, and it runs the scenario and reports
 // the result here. Nothing leaves the machine: everything listens on 127.0.0.1.
@@ -27,6 +29,7 @@ use Wsrv\Pusher\GatewayConfig;
 use Wsrv\Worker;
 
 [$daemonPath, $pusherJs, $echoJs] = [$argv[1] ?? '', $argv[2] ?? '', $argv[3] ?? ''];
+$a4 = ($argv[4] ?? '') === '--a4';
 (is_file($daemonPath) && is_file($pusherJs) && is_file($echoJs)) || fail('usage: php tests/echo_browser/run.php WSRVD PUSHER_JS ECHO_JS');
 
 $dir = sys_get_temp_dir() . '/wsrv-echo-' . bin2hex(random_bytes(4));
@@ -41,7 +44,8 @@ $pagePort = random_int(20000, 40000);
 $origin = "http://127.0.0.1:$pagePort";
 $daemon = start_wsrvd($daemonPath, $dir, 'ipc', $tokenFile, ["--allow-origin=$origin"]);
 $worker = new Worker(Client::connect($daemon['socket'], '', 5.0));
-Gateway::forWorker(new GatewayConfig($key, $secret), $worker);
+$gatewayConfig = $a4 ? new GatewayConfig($key, $secret, maxPublicChannels: 6, publicChannelsReserved: 3) : new GatewayConfig($key, $secret);
+$gateway = Gateway::forWorker($gatewayConfig, $worker);
 
 $resultFile = "$dir/result.json";
 $restartFlag = "$dir/restart.flag";
@@ -62,10 +66,11 @@ $server = proc_open(
     ]
 ) ?: fail('cannot start the php server');
 
-echo "open this page in a browser: $origin/\n";
+echo 'open this page in a browser: ' . $origin . ($a4 ? '/?a4=1' : '/') . "\n";
 $deadline = microtime(true) + (float) (getenv('WSRV_ECHO_TIMEOUT') ?: 180);
 while (!is_file($resultFile) && microtime(true) < $deadline) {
     $worker->step(0.1);
+    $gateway->expireParked();   // what the timer of Worker::run() does; step() runs no timers
     if (is_file($restartFlag)) {
         // Stop the daemon (it closes every browser), then start a new daemon on the same ports with a
         // new worker: what a deploy does. The browsers must reconnect and resubscribe by themselves.
@@ -79,7 +84,7 @@ while (!is_file($resultFile) && microtime(true) < $deadline) {
             "--allow-origin=$origin", '--listen-port=' . $daemon['port'], '--publish-port=' . $daemon['publishPort'],
         ]);
         $worker = new Worker(Client::connect($daemon['socket'], '', 5.0));
-        Gateway::forWorker(new GatewayConfig($key, $secret), $worker);
+        $gateway = Gateway::forWorker($gatewayConfig, $worker);
         touch($restartedFlag);
     }
 }

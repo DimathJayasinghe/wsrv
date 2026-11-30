@@ -57,6 +57,9 @@ if (!is_array($body)) {
 
 // What Laravel's /broadcasting/auth does: the user is whoever is signed in (here: the X-User header).
 if ($method === 'POST' && $path === '/broadcasting/auth') {
+    // A slow auth route (the page asks for it with X-Delay, in milliseconds, at most 4 000): pusher-js sends its public subscribes at
+    // once and a private one only after this has answered (ADR-0042 A4).
+    usleep(min(4000, max(0, (int) ($_SERVER['HTTP_X_DELAY'] ?? 0))) * 1000);
     $users = ['ada' => ['id' => '1', 'name' => 'Ada'], 'bob' => ['id' => '2', 'name' => 'Bob']];
     $user = $users[$_SERVER['HTTP_X_USER'] ?? ''] ?? null;
     $channel = $body['channel_name'] ?? null;

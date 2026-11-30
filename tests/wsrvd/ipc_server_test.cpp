@@ -14,6 +14,7 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <chrono>
 #include <cstdlib>
 #include <cstring>
@@ -118,6 +119,12 @@ public:
     }
     [[nodiscard]] const std::optional<ErrorCode>& failure() const {
         return failure_;
+    }
+    /// Run `task` on the loop thread (EventLoop::post). A test uses it to keep the loop busy while
+    /// it makes several things ready, so that the loop meets them in ONE iteration.
+    [[nodiscard]] bool post(std::function<void()> task) const {
+        const std::lock_guard<std::mutex> lock{mutex_};
+        return loop_ != nullptr && loop_->post(std::move(task)).has_value();
     }
     /// The TCP address actually bound (the real port when 0 was asked); nothing for a Unix socket.
     [[nodiscard]] std::optional<wsrv::Endpoint> endpoint() const {
@@ -756,6 +763,56 @@ TEST_F(IpcServerTest, AFullOutputPausesCommandReadingAndResumesWithoutLosingAnsw
         }
     }
     EXPECT_EQ(backend.commands().size(), 50U);
+}
+
+// The pump stops when the socket refuses a write, and only the socket's Write event restarts it.
+// If the application's next command is read in the SAME loop iteration, answering it empties the
+// output buffer first and drops the Write interest, so nothing restarts the pump: the events still
+// in the backend queue wait for a wake-up (an edge-triggered event fd) that was spent long ago.
+// Found with the 5,000-browser join storm of the gateway load harness: the daemon counted 0
+// connections while the PHP worker still held thousands, because the Close events never left.
+TEST_F(IpcServerTest, EventsLeftInTheQueueAreDeliveredWhenAnAnswerEndsAWriteBlock) {
+    const RunningServer server{sys, backend, config()};
+    const auto client = connect_ready(path());
+
+    // Keep the loop busy so that the event fd and the application's command both become ready
+    // before it looks: it then meets them in one iteration, the event fd first.
+    std::atomic<bool> busy{false};
+    std::atomic<bool> release{false};
+    ASSERT_TRUE(server.post([&] {
+        busy = true;
+        for (int i = 0; i < 5000 && !release; ++i) {
+            std::this_thread::sleep_for(1ms);
+        }
+    }));
+    for (int i = 0; i < 5000 && !busy; ++i) {
+        std::this_thread::sleep_for(1ms);
+    }
+    ASSERT_TRUE(busy);
+
+    // More small events than one pump batch takes, so that some stay in the queue, and few enough
+    // bytes that the output buffer stays below high water (reading is not paused).
+    constexpr std::size_t kQueued = 1000;
+    sys.fail(Call::Send, EAGAIN);  // the pump's first write: the socket "is full"
+    ASSERT_TRUE(backend.push(HostEventType::Open, 1, "a").has_value());
+    for (std::size_t i = 0; i < kQueued; ++i) {
+        ASSERT_TRUE(backend.push(HostEventType::Text, 1, numbered(i, 8)).has_value());
+    }
+    client->send_message(ipc::Ping{});
+    release = true;
+
+    bool ponged = false;
+    std::size_t events = 0;
+    while (!ponged || events < kQueued + 1) {
+        const auto reply = client->receive();
+        ASSERT_TRUE(reply) << "stuck after " << events << " of " << kQueued + 1
+                           << " events (pong: " << ponged << "): the pump was never restarted";
+        ponged = ponged || reply->kind == Reply::Kind::Pong;
+        if (reply->kind == Reply::Kind::Event) {
+            ++events;
+        }
+    }
+    EXPECT_EQ(backend.queue().pending(), 0U);
 }
 
 TEST_F(IpcServerTest, AnApplicationThatStopsReadingForTooLongIsDisconnected) {
