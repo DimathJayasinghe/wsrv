@@ -1,6 +1,6 @@
 # Release readiness: 1.0
 
-> **`1.1.0` is released** (2026-11-28, tag `v1.1.0`, after `v1.1.0-rc.1`; section 7 is its record). **`1.0.0` is released** (2026-11-26, tag `v1.0.0`, GitHub release "Latest"). It was published first as release candidates (`v1.0.0-rc.1` to `-rc.3`); the final tag has the same sources as `-rc.3`. The checklists below are the record of how that decision was made and what was verified; the boxes still open in section 4 are the owner's or are planned for 1.0.1 or 1.x, not blockers of the release. What `1.0.0` freezes (the IPC protocol, the C ABI, the PHP API) is in the README.
+> **`1.1.1` is released** (2026-11-30, tag `v1.1.1`, after `v1.1.1-rc.1`; section 8 is its record). **`1.1.0` is released** (2026-11-28, tag `v1.1.0`, after `v1.1.0-rc.1`; section 7 is its record). **`1.0.0` is released** (2026-11-26, tag `v1.0.0`, GitHub release "Latest"). It was published first as release candidates (`v1.0.0-rc.1` to `-rc.3`); the final tag has the same sources as `-rc.3`. The checklists below are the record of how that decision was made and what was verified; the boxes still open in section 4 are the owner's or are planned for 1.0.1 or 1.x, not blockers of the release. What `1.0.0` freezes (the IPC protocol, the C ABI, the PHP API) is in the README.
 
 What 1.0 claims, the evidence for each claim, what is known to be missing, and the checklist that decides it. Written at the end of M10 (2026-11-14). A claim without evidence in the right-hand column is not a claim.
 
