@@ -1,6 +1,6 @@
 # ADR-0005: Zero third-party dependencies in core
 
-- Status: Proposed
+- Status: Accepted (in effect since 2026-10-24; status recorded 2026-12-12)
 - Date: 2026-10-24
 
 ## Context

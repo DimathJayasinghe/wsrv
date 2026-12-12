@@ -1,6 +1,6 @@
 # ADR-0015: Streaming message writer (`MessageWriter`) and `on_writable`
 
-- Status: Proposed
+- Status: Accepted (in effect since 2026-10-30; status recorded 2026-12-12)
 - Date: 2026-10-30
 - Deciders: project owner (to accept)
 
