@@ -119,13 +119,6 @@ npm), the C++ headers under `src/`, metrics marked experimental in
 running system with no more than a reconnect: [docs/DEPLOYMENT.md, section 10](docs/DEPLOYMENT.md#10-upgrading).
 Security reports: [SECURITY.md](SECURITY.md).
 
-## AI-assisted development
-
-I built wsrv with AI coding agents (Claude Code). The design decisions are recorded as ADRs in
-`docs/adr/`, the rules the agent works under are in `CLAUDE.md`, and implementation plans are in
-`docs/superpowers/plans/`. Nothing merges until CI passes (sanitizer builds, fuzz targets and the
-checks listed in [`docs/EVIDENCE.md`](docs/EVIDENCE.md)).
-
 ## Documentation
 
 | You want to | Read |
