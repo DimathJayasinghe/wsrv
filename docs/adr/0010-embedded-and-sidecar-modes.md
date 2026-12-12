@@ -1,6 +1,6 @@
 # ADR-0010: Support embedded and sidecar integration modes
 
-- Status: Proposed
+- Status: Accepted (in effect since 2026-10-24; status recorded 2026-12-12)
 - Date: 2026-10-24
 
 ## Context
