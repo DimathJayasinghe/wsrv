@@ -1,6 +1,6 @@
 # ADR-0014: Multi-loop server and the cross-thread SessionHandle
 
-- Status: Proposed
+- Status: Accepted (in effect since 2026-10-29; status recorded 2026-12-12)
 - Date: 2026-10-29
 - Deciders: project owner (to accept)
 

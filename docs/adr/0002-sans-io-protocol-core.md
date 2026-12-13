@@ -1,6 +1,6 @@
 # ADR-0002: Sans-I/O protocol core
 
-- Status: Proposed
+- Status: Accepted (in effect since 2026-10-24; status recorded 2026-12-12)
 - Date: 2026-10-24
 
 ## Context

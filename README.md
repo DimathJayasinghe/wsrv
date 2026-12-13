@@ -14,6 +14,13 @@ no Asio, no third-party WebSocket library. Open source under the [Apache License
 **New here?** [Get started in five minutes](docs/GETTING_STARTED.md) (a browser page, a PHP worker and a
 reconnect you can watch), see [what has been checked and how to check it yourself](docs/EVIDENCE.md).
 
+**Prefer a website, or building with an AI coding agent?** The docs are also published as a site, with a one-prompt
+install brief for agents that inspects your project, picks a documented path, installs wsrv and shows real output that
+it works: [wsrv-website.vercel.app](https://wsrv-website.vercel.app) (the brief is at
+[`/agent-prompt.txt`](https://wsrv-website.vercel.app/agent-prompt.txt), explained at
+[`/docs/ai-agents`](https://wsrv-website.vercel.app/docs/ai-agents)). Source: [wsrv-website](https://github.com/DimathJayasinghe/wsrv-website). The site's reference pages are copied from this repository's `docs/`, so docs
+fixes are made here.
+
 > Status: **1.1.1**, stable. The 1.0 line freezes the IPC protocol, the C ABI and the PHP API (see
 > [Stability](#stability)); what was checked before release, and what is known and accepted, is in
 > [docs/RELEASE.md](docs/RELEASE.md), and changes are in [CHANGELOG.md](CHANGELOG.md). The server is Linux only
@@ -174,6 +181,7 @@ The documents below are the contract the code satisfies; read them before changi
 | [CHANGELOG.md](CHANGELOG.md) | What changed, per release | Upgrading |
 | [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) | How we treat each other | Joining the community |
 | [CLAUDE.md](CLAUDE.md) | Rules for AI coding agents working in this repo | Using an agent |
+| [wsrv-website](https://github.com/DimathJayasinghe/wsrv-website) | The documentation and marketing site, and the install brief for AI coding agents | Reading the docs in a browser, or having an agent add wsrv |
 
 ## Source layout
 
