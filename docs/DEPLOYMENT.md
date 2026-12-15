@@ -50,7 +50,7 @@ The settings most deployments need:
 ## 3. Health
 
 - **`wsrvd --healthcheck`** exits 0 when the running daemon is fine: with an admin port it asks `GET /healthz`, otherwise it connects to the WebSocket port and the IPC socket. It reads the same environment as the daemon. The container image declares it as its `HEALTHCHECK`, so `docker ps` shows `healthy`.
-- **`/readyz`** (admin port) is 200 while serving and 503 while shutting down: use it as the readiness probe so a terminating instance leaves the balancer first.
+- **`/readyz`** (admin port) is 200 while serving and 503 while shutting down: use it as the readiness probe so a terminating instance leaves the balancer first. Add `ready_requires_application = true` (`WSRVD_READY_REQUIRES_APPLICATION=true`) where a load balancer can send a browser to another daemon: `/readyz` is then also 503 while no application is connected, so a daemon whose PHP worker has crashed is taken out of rotation instead of holding browsers it cannot serve. Leave `/healthz` as the liveness probe: it does not depend on the worker, and restarting the daemon would not bring the worker back. Alert on `wsrv_ipc_application_connected == 0` for longer than a worker restart takes.
 - **`/metrics`** is Prometheus text (OPERATIONS 3).
 
 ## 4. Starting and stopping
