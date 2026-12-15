@@ -1,6 +1,6 @@
 # Implementation report of the independent audit
 
-Part of the [independent audit](COMPREHENSIVE_AUDIT.md), 2026-12-15. Base: `develop` at `0c9b74b` (1.1.1). Work: branch `audit/independent-audit`, nine commits, **local only**: nothing was pushed, tagged, released or published. Decisions that need the owner are listed at the end.
+Part of the [independent audit](COMPREHENSIVE_AUDIT.md), 2026-12-15. Base: `develop` at `0c9b74b` (1.1.1). Work: branch `audit/independent-audit`, ten commits, **local only**: nothing was pushed, tagged, released or published. Decisions that need the owner are listed at the end.
 
 ## 1. What changed, and why
 
