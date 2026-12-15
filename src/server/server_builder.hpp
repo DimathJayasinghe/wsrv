@@ -78,6 +78,10 @@ public:
     /// bytes, or the build fails. `/healthz` and `/readyz` stay open (a kubelet probe cannot send a
     /// credential). `token` is borrowed and must outlive the Server.
     ServerBuilder& admin(std::string_view ip, std::uint16_t port, const std::string& token);
+    /// Lines for `/metrics` and a condition for `/readyz` from the program that owns the server
+    /// (see AdminExtension). Ignored unless admin() is called. `extension` is borrowed and must
+    /// outlive the Server.
+    ServerBuilder& admin_extension(const AdminExtension& extension) noexcept;
     /// Serve `POST /publish` on this address (ADR-0028): a bearer token (`sources.token`, at least
     /// 32 bytes) and the one action it may take. Plain HTTP: loopback, a private network or a TLS
     /// proxy in front. `sources` is borrowed and must outlive the Server. Port 0 = any free port

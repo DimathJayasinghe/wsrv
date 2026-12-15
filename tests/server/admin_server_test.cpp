@@ -9,6 +9,7 @@
 
 #include <gtest/gtest.h>
 
+#include <atomic>
 #include <chrono>
 #include <memory>
 #include <string>
@@ -281,6 +282,50 @@ const std::string kAdminToken =
 
 std::string metrics_request(const std::string& header = {}) {
     return "GET /metrics HTTP/1.1\r\nHost: wsrvd\r\n" + header + "\r\n";
+}
+
+// Audit finding G1: the daemon's health pages said nothing about the one thing a sidecar cannot
+// work without, the application on the other end of its IPC link. The host that owns the server
+// (wsrvd) may add lines to `/metrics` and may hold `/readyz` back; `/healthz` is liveness and never
+// changes.
+TEST(AdminServerExtension, ItsMetricLinesAreAppendedAndItsReadinessIsAndedWithTheServers) {
+    SilentFactory factory;
+    std::atomic<bool> up{true};
+    wsrv::AdminExtension extension;
+    extension.metrics_text = [&up] {
+        return std::string{
+                   "# HELP wsrv_test_flag A flag the host owns.\n# TYPE wsrv_test_flag gauge\n"
+                   "wsrv_test_flag "} +
+               (up.load() ? "1\n" : "0\n");
+    };
+    extension.ready = [&up] { return up.load(); };
+    wsrv::ServerBuilder builder = with_admin(factory);
+    builder.admin_extension(extension);
+    RunningServer running{builder};
+    const std::uint16_t port = running.server().admin_endpoint()->port;
+
+    const std::string metrics = get(port, "GET /metrics HTTP/1.1\r\n\r\n");
+    EXPECT_NE(metrics.find("wsrv_connections_current"), std::string::npos)
+        << "the server's own lines stay";
+    EXPECT_NE(metrics.find("\nwsrv_test_flag 1\n"), std::string::npos) << metrics;
+    EXPECT_EQ(get(port, "GET /readyz HTTP/1.1\r\n\r\n").rfind("HTTP/1.1 200 OK\r\n", 0), 0U);
+
+    up = false;
+    EXPECT_NE(get(port, "GET /metrics HTTP/1.1\r\n\r\n").find("\nwsrv_test_flag 0\n"),
+              std::string::npos);
+    EXPECT_EQ(get(port, "GET /readyz HTTP/1.1\r\n\r\n").rfind("HTTP/1.1 503 ", 0), 0U)
+        << "the host says it is not ready";
+    EXPECT_EQ(get(port, "GET /healthz HTTP/1.1\r\n\r\n").rfind("HTTP/1.1 200 OK\r\n", 0), 0U)
+        << "liveness is the process, not the host's readiness";
+}
+
+TEST(AdminServerExtension, WithoutOneThePagesAreWhatTheyWere) {
+    SilentFactory factory;
+    wsrv::ServerBuilder builder = with_admin(factory);
+    RunningServer running{builder};
+    const std::uint16_t port = running.server().admin_endpoint()->port;
+    EXPECT_EQ(get(port, "GET /readyz HTTP/1.1\r\n\r\n").rfind("HTTP/1.1 200 OK\r\n", 0), 0U);
+    EXPECT_EQ(get(port, "GET /metrics HTTP/1.1\r\n\r\n").find("wsrv_test_flag"), std::string::npos);
 }
 
 TEST(AdminServerToken, MetricsNeedTheTokenAndTheProbesDoNot) {

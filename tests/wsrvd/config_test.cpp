@@ -370,6 +370,32 @@ TEST(DaemonConfig, TheStallTimeoutIsBounded) {
     EXPECT_EQ(config.stall_timeout(), 100ms);
 }
 
+TEST(DaemonConfig, ReadyzMayRequireTheApplicationAndDoesNotByDefault) {
+    for (const char* bad : {"yes", "True", "", "2", "on"}) {
+        DaemonConfig config = with_socket();
+        EXPECT_FALSE(config.set("ready_requires_application", bad).has_value()) << bad;
+    }
+    DaemonConfig defaults = with_socket();
+    ASSERT_TRUE(defaults.finish().has_value());
+    EXPECT_FALSE(defaults.ready_requires_application())
+        << "0.x and 1.x probes keep meaning what they meant";
+
+    for (const char* on : {"true", "1"}) {
+        DaemonConfig config = with_socket();
+        ASSERT_TRUE(config.set("admin_port", "9100").has_value());
+        ASSERT_TRUE(config.set("ready_requires_application", on).has_value());
+        ASSERT_TRUE(config.finish().has_value());
+        EXPECT_TRUE(config.ready_requires_application());
+    }
+
+    DaemonConfig no_page =
+        with_socket();  // /readyz is a page of the admin listener: a setting without one is a typo
+    ASSERT_TRUE(no_page.set("ready_requires_application", "true").has_value());
+    const auto refused = no_page.finish();
+    ASSERT_FALSE(refused.has_value());
+    EXPECT_EQ(refused.error().code, ErrorCode::InvalidConfig);
+}
+
 TEST(DaemonConfig, TheFrameLimitHasASaneMinimumAndTheHardCeiling) {
     for (const char* bad :
          {"0", "100", "4095", "67108865", "99999999999999999999", "12x", "-5", ""}) {

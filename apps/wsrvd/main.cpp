@@ -9,10 +9,12 @@
 #include "net/system_random.hpp"
 
 #include <array>
+#include <atomic>
 #include <chrono>
 #include <csignal>
 #include <exception>
 #include <iostream>
+#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -63,6 +65,25 @@ void warn_if_frame_lowered(wsrv::ILogger& log, const wsrv::wsrvd::Startup& start
             "the daemon cannot send a larger message to a browser (raise max_message_size)");
 }
 
+/// What the admin pages say about the application link (audit finding G1): a gauge on `/metrics`,
+/// and with `ready_requires_application` a 503 on `/readyz` while nobody is connected. The flag is
+/// shared, so a scrape that arrives while the daemon shuts down reads "down", never freed memory.
+wsrv::AdminExtension application_extension(const wsrv::wsrvd::IpcServer& server, bool required) {
+    wsrv::AdminExtension extension;
+    const std::shared_ptr<const std::atomic<bool>> flag = server.application_flag();
+    extension.metrics_text = [flag] {
+        return std::string{"# HELP wsrv_ipc_application_connected 1 while an application is connected "
+                           "to the IPC link, else 0.\n"
+                           "# TYPE wsrv_ipc_application_connected gauge\n"
+                           "wsrv_ipc_application_connected "} +
+               (flag->load(std::memory_order_acquire) ? "1\n" : "0\n");
+    };
+    if (required) {
+        extension.ready = [flag] { return flag->load(std::memory_order_acquire); };
+    }
+    return extension;
+}
+
 /// Create the WebSocket server and the IPC server on `loop`, start the WebSocket threads, run the
 /// loop until it is stopped, and shut everything down in the right order.
 int run_daemon(wsrv::EventLoop& loop,
@@ -97,6 +118,12 @@ int run_daemon(wsrv::EventLoop& loop,
         log.log(wsrv::LogLevel::Info,
                 "ipc_ready",
                 "wsrvd: ipc socket " + startup.config.socket_path() + " ready");
+    }
+
+    if (const wsrv::Result<void> extended = (*embedded)->set_admin_extension(application_extension(
+            **server, startup.config.ready_requires_application()));
+        !extended) {
+        return fail_with("cannot extend the admin pages", extended.error());
     }
 
     // Only now spawn the WebSocket threads: the signal mask is already set (see serve()), the IPC

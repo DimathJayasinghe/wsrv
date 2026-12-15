@@ -19,6 +19,19 @@ inline constexpr std::size_t kMinAdminTokenBytes = 32;
 /// Longest request head the admin port reads. A head that is not complete by then is answered 400.
 inline constexpr std::size_t kMaxAdminHeadBytes = 2048;
 
+/// What the program that owns the server may add to the admin pages (audit finding G1): a server
+/// that is one half of a pair, like `wsrvd` and its application, knows a fact the server cannot,
+/// namely whether the other half is there. Both functions are called on the admin listener's loop
+/// thread, so they must only read state another thread keeps up to date (an atomic), never wait.
+struct AdminExtension {
+    /// Complete Prometheus text (# HELP, # TYPE and the samples) appended to `/metrics`. May be
+    /// empty.
+    std::function<std::string()> metrics_text;
+    /// ANDed into `/readyz`: false = 503 although the server itself is accepting. `/healthz` is
+    /// liveness (the process answers) and is not affected. May be empty.
+    std::function<bool()> ready;
+};
+
 /// What the pages are made of. Everything here is called on the admin listener's loop thread.
 struct AdminSources {
     std::function<std::string()> metrics_text;  ///< the Prometheus page

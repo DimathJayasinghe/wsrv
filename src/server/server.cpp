@@ -22,7 +22,7 @@ namespace wsrv {
 Server::Server(Key /*unused*/, ServerConfig config, const ServerDeps& deps)
     : config_{std::move(config)}, factory_{*deps.factory}, decider_{deps.decider},
       publish_sources_{deps.publish}, admin_token_{deps.admin_token},
-      wrapper_{deps.transport_wrapper},
+      admin_extension_{deps.admin_extension}, wrapper_{deps.transport_wrapper},
       sys_{deps.sys != nullptr ? *deps.sys : static_cast<ISyscalls&>(own_sys_)},
       clock_{deps.clock != nullptr ? *deps.clock : static_cast<const IClock&>(own_clock_)},
       logger_{deps.logger != nullptr ? *deps.logger : static_cast<ILogger&>(own_logger_)} {}
@@ -236,8 +236,17 @@ Result<void> Server::start_admin() {
     }
     AdminSources sources;
     try {
-        sources.metrics_text = [this] { return metrics_text(); };
-        sources.ready = [this] { return !shutting_down_; };
+        sources.metrics_text = [this] {
+            std::string page = metrics_text();
+            if (admin_extension_ != nullptr && admin_extension_->metrics_text) {
+                page += admin_extension_->metrics_text();
+            }
+            return page;
+        };
+        sources.ready = [this] {
+            return !shutting_down_ && (admin_extension_ == nullptr || !admin_extension_->ready ||
+                                       admin_extension_->ready());
+        };
         if (admin_token_ != nullptr) {
             sources.token = *admin_token_;
             sources.unauthorized = [this] { note_admin_refusal(); };

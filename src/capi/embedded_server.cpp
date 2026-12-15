@@ -139,6 +139,16 @@ Result<void> EmbeddedServer::check_process() const {
 
 // ---- lifecycle ---------------------------------------------------------------------------------
 
+Result<void> EmbeddedServer::set_admin_extension(AdminExtension extension) {
+    if (started_.load()) {
+        return fail(ErrorCode::InvalidArgument,
+                    "embedded server: the admin extension is set before start()");
+    }
+    admin_extension_ =
+        std::move(extension);  // the I/O thread does not exist yet: start() creates it
+    return {};
+}
+
 Result<void> EmbeddedServer::start() {
     if (const Result<void> same = check_process(); !same) {
         return same;
@@ -293,6 +303,7 @@ void EmbeddedServer::io_thread_main(std::promise<Started>& ready) {
         if (config_.publish_requested()) {
             builder.publish(config_.publish_host(), config_.publish_port(), publish_sources_);
         }
+        builder.admin_extension(admin_extension_);
         builder.handler_factory(*bridge_);
         builder.logger(logger_);
         if (config_.handshake_hook()) {

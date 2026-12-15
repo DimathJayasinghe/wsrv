@@ -73,6 +73,11 @@ public:
     [[nodiscard]] std::uint16_t port() const noexcept {
         return port_.load();
     }
+    /// Lines for `/metrics` and a condition for `/readyz` from the program that embeds the server
+    /// (see AdminExtension; `wsrvd` uses it to say whether its application is connected). Only
+    /// before start(); the functions run on the I/O thread and must not block.
+    /// @return Error{InvalidArgument} once started.
+    [[nodiscard]] Result<void> set_admin_extension(AdminExtension extension);
     /// The admin listener's bound port (ADR-0023); 0 when it is off or before a successful start.
     [[nodiscard]] std::uint16_t admin_port() const noexcept {
         return admin_port_.load();
@@ -181,6 +186,8 @@ private:
     std::atomic<std::uint16_t> admin_port_{0};
     std::atomic<std::uint16_t> publish_port_{0};
     PublishSources publish_sources_;  // the token and the action; lives as long as the server
+    AdminExtension
+        admin_extension_;  // set before start(), read by the I/O thread (audit finding G1)
     std::string start_error_;
     // A pointer so that a forked child can abandon it: it names a thread that exists only in the
     // parent, so the child must neither join nor destroy it (destroying a joinable thread aborts).

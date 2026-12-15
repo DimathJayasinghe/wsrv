@@ -155,6 +155,17 @@ Result<void> DaemonConfig::set(std::string_view key, std::string_view value) {
                              "config: ipc_hello_timeout_ms must be a number from 1 to 60000"},
                             hello_timeout_);
     }
+    if (key == "ready_requires_application") {
+        if (value == "true" || value == "1") {  // exactly these four, as every other boolean
+            ready_requires_application_ = true;
+        } else if (value == "false" || value == "0") {
+            ready_requires_application_ = false;
+        } else {
+            return fail(ErrorCode::InvalidConfig,
+                        "config: ready_requires_application must be true, false, 1 or 0");
+        }
+        return {};
+    }
     if (key == "ipc_stall_ms") {
         return parse_millis(value,
                             {kMinStallTimeout,
@@ -245,6 +256,10 @@ Result<void> DaemonConfig::finish() {
     // The token protects the admin listener, so without a port it is most likely a mistyped key.
     if (!admin_token_file_.empty() && !embedded_.admin_requested()) {
         return fail(ErrorCode::InvalidConfig, "config: admin_token_file needs admin_port");
+    }
+    // /readyz is a page of the admin listener: the setting would do nothing without one.
+    if (ready_requires_application_ && !embedded_.admin_requested()) {
+        return fail(ErrorCode::InvalidConfig, "config: ready_requires_application needs admin_port");
     }
     const std::size_t message = embedded_.server().session.assembler.max_message_size;
     if (explicit_max_frame_ != 0) {
