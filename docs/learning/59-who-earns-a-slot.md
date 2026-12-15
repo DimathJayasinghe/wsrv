@@ -35,7 +35,7 @@ The rule: **anything a client hands back to you must carry proof that you made i
 
 ```
 second number = salt (12 bits) << 21 | tag (21 bits)
-tag = first 21 bits of HMAC-SHA256(app secret, "wsrv-socket-id-v1\0" . connection . "." . salt)
+tag = 21 bits of the first four bytes of HMAC-SHA256(app secret, "wsrv-socket-id-v1\0" . connection . "." . salt)
 ```
 
 At most 33 bits fit the ten digits that `pusher-js` accepts. The broadcaster recomputes the tag; a wrong one means "not ours" and the broadcast goes to everyone, which is the safe way to be wrong. A forger guesses a tag with probability 2^-21 per request and never learns whether it worked.

@@ -19,7 +19,7 @@ namespace Wsrv\Pusher;
  * (that is all the daemon knows), so with the app secret the second number is made of two parts:
  *
  *     second = salt (12 bits) << 21 | tag (21 bits)       at most 33 bits, so at most 10 digits
- *     tag    = the first 21 bits of HMAC-SHA256(secret, "wsrv-socket-id-v1\0" . connection . "." . salt)
+ *     tag    = 21 bits taken from the first four bytes of HMAC-SHA256(secret, "wsrv-socket-id-v1\0" . connection . "." . salt)
  *
  * The salt makes two connections that get the same number (after a daemon restart) get different
  * ids; the tag is what the broadcaster checks. A browser that has not been given an id by the

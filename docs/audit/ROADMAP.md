@@ -99,4 +99,4 @@ See [INDUSTRY_RESEARCH section 4](INDUSTRY_RESEARCH.md#4-the-language-question).
 - **Cache channels, `pusher:signin`/user authentication, Pusher webhooks.** Little demand evidence, real code, and each is one more place a bound can be missed.
 - **Clients for Node, Go, Java, Rust, .NET.** Those runtimes hold sockets natively; the sidecar adds nothing to them.
 - **A durable message queue inside the daemon.** Use a bus through the adapter (P2.2); do not become one.
-- **Per-core throughput work before 1.x is settled.** The maintainer accepted the one-CPU echo gap in November; the data in [IMPLEMENTATION_REPORT](IMPLEMENTATION_REPORT.md) agrees that the bottleneck, in the setups that matter, is the single application process (P2.1), not the loop.
+- **Per-core throughput work before 1.x is settled.** The maintainer accepted the one-CPU echo gap in November. The loop is not what a real application will outgrow first: the benchmark handler is a no-op, so it cannot show the ceiling of one application process (P2.1), which is reached as soon as a handler does real work.
