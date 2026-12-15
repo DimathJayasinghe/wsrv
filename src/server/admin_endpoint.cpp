@@ -178,11 +178,19 @@ AdminEndpoint::~AdminEndpoint() {
 }
 
 void AdminEndpoint::on_accept(Fd client) {
-    sweep();
-    const auto live = static_cast<std::size_t>(std::ranges::count_if(
-        clients_, [](const std::unique_ptr<Client>& each) { return !each->done(); }));
-    if (live >= config_.max_connections || clients_.size() >= 2 * config_.max_connections) {
-        return;  // over the bound: the descriptor is closed with `client`
+    sweep();  // after this every entry of clients_ is live
+    if (clients_.size() >= config_.max_connections) {
+        if (clients_.empty()) {
+            return;  // a bound of 0 (the builder refuses it) admits nobody
+        }
+        // The port is full. Every client here is still reading its head (a request is answered the
+        // moment its head is complete), and none has anything to show for its slot: the OLDEST
+        // makes room (clients_ is in the order they arrived). Refusing the newcomer instead would
+        // let `max_connections` silent connections keep `/healthz` out for as long as they
+        // reconnect, and an orchestrator that cannot get an answer restarts a healthy server
+        // (audit finding F2).
+        clients_.front()->finish();  // unwatch, cancel the deadline, close
+        sweep();
     }
     try {
         clients_.push_back(std::make_unique<Client>(*this, std::move(client)));
