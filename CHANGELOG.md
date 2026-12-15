@@ -11,12 +11,13 @@ Known gaps are listed in [docs/RELEASE.md](docs/RELEASE.md). `0.1.0-rc.1` and `0
 - **`toOthers()` honours only a socket id the gateway made** (ADR-0044, audit finding F1). The `X-Socket-ID` header is written by the browser and the connection number in it is a small counter, so any signed-in user could hide the broadcasts they cause from another user by naming that user's connection. The second number of the socket id now carries a 12-bit salt and a 21-bit HMAC tag made with the app secret, and the broadcaster ignores an id whose tag is wrong. Upgrade the worker before Laravel ([docs/UPGRADING.md](docs/UPGRADING.md)).
 - **Connection numbers no longer restart at 1 with every daemon** (ADR-0044 item 3, found while reviewing the fix above). A Pusher signature is bound to a socket id and never expires, so a number that a new run hands out again could let someone who once held it, and signatures for it, back into a private channel. The embedded server (`wsrvd`, the PHP embedded server) now starts each run's numbering at a random point in [1, 2^40]; `first_connection_id` pins it. `conn=` in the logs and the connection id an application sees are therefore large numbers (up to 13 digits).
 
-### Fixed
-- `wsrv_load` (the benchmark of docs/PERFORMANCE.md) failed on every client with the default per-address limits, so the documented command could not be reproduced; the limits are now off in the tool, as they already were in `wsrv_fanout` (audit finding D1). The tables in PERFORMANCE.md were reproduced on 2026-12-15.
-
 ### Added
+- **Logging for containers** (ADR-0037 amendment A1): `log_format = json` makes every log line one JSON object (the same fields, the same names and order, `conn`, `suppressed` and `dropped` as numbers), `log_stream = stdout` writes to stdout instead of stderr (`--log-format=`, `--log-stream=`, `WSRVD_LOG_FORMAT`, `WSRVD_LOG_STREAM`, and the embedded keys of the same names). Defaults are unchanged (`logfmt` on stderr), the line is still at most 512 bytes and always one complete object, and a peer still cannot forge or add a field. The example compose files now set Docker's `max-size` and `max-file` log options (the default `json-file` driver never rotates), the Kubernetes manifest sets `WSRVD_LOG_FORMAT: "json"`, and OPERATIONS 2.5 and the Hub overview explain it.
 - `first_connection_id` (daemon and embedded key; `ServerConfig::first_connection_id` in C++, default 1 there): the number of the first connection. Leave it unset in production.
 - **The application link is visible** (ADR-0044, audit finding G1): the gauge `wsrv_ipc_application_connected` on `/metrics`, and `ready_requires_application` (default `false`, needs `admin_port`) to make `/readyz` answer 503 while no application is connected.
+
+### Fixed
+- `wsrv_load` (the benchmark of docs/PERFORMANCE.md) failed on every client with the default per-address limits, so the documented command could not be reproduced; the limits are now off in the tool, as they already were in `wsrv_fanout` (audit finding D1). The tables in PERFORMANCE.md were reproduced on 2026-12-15.
 
 ## [1.1.1] - 2026-11-30
 

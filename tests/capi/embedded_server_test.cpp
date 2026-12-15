@@ -60,6 +60,38 @@ TEST(EmbeddedServerLogging, StartingWritesOneListeningLineWithTheActualPort) {
     EXPECT_EQ(text.rfind("ts=", 0), 0U) << "the line starts with its timestamp";
 }
 
+// ADR-0037 amendment A1: for a container. JSON is what a log collector parses without a custom
+// pattern; stdout is where one that colours stderr as an error does not look for errors.
+TEST(EmbeddedServerLogging, JsonOnStdoutIsOneObjectPerLineAndStderrStaysQuiet) {
+    StderrCapture err;
+    StdoutCapture out;
+    EmbeddedConfig config = base_config();
+    ASSERT_TRUE(config.set("log_format", "json").has_value());
+    ASSERT_TRUE(config.set("log_stream", "stdout").has_value());
+    auto server = started(config);
+    const std::string text = out.wait_for("\"event\":\"listening\"");
+    const std::string quiet = err.take();
+    out.restore();
+    err.restore();
+    EXPECT_EQ(text.rfind("{\"ts\":\"", 0), 0U) << text;
+    EXPECT_NE(text.find("\"level\":\"info\",\"event\":\"listening\",\"msg\":\""), std::string::npos)
+        << text;
+    EXPECT_EQ(text.back(), '\n');
+    EXPECT_EQ(quiet, "") << "nothing went to stderr";
+}
+
+TEST(EmbeddedServerLogging, TheDefaultIsStillTheKeyValueLineOnStderr) {
+    StderrCapture err;
+    StdoutCapture out;
+    auto server = started();
+    const std::string text = err.wait_for("event=listening");
+    const std::string quiet = out.take();
+    out.restore();
+    err.restore();
+    EXPECT_EQ(text.rfind("ts=", 0), 0U) << text;
+    EXPECT_EQ(quiet, "") << "a 1.1 deployment's collector sees exactly what it saw";
+}
+
 // The log goes to the descriptor that was stderr when the server was created, by a private copy,
 // not to "whatever is descriptor 2 now": a host that closes or redirects its stdio afterwards (a
 // daemon that closed 0-2 and then let a socket take number 2) must not receive log lines in a

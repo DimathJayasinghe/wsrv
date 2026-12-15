@@ -28,6 +28,10 @@ data:
   # in the init container exactly as the publish token is copied (install -m 0600 ... /run/wsrv/ipc/admin.token),
   # then uncomment the next line. Give Prometheus the same file: `authorization: {credentials_file: ...}`.
   # WSRVD_ADMIN_TOKEN_FILE: "/run/wsrv/ipc/admin.token"
+  # Logs: one JSON object per line, which every Kubernetes log collector parses without a pattern; the
+  # kubelet rotates container logs itself. Add WSRVD_LOG_STREAM: "stdout" if the collector marks
+  # stderr as an error (OPERATIONS 2.5).
+  WSRVD_LOG_FORMAT: "json"
   WSRVD_BROKER: "true"
   WSRVD_PUBLISH_HOST: "0.0.0.0"
   WSRVD_PUBLISH_PORT: "9200"

@@ -2,6 +2,7 @@
 #pragma once
 
 #include "base/error.hpp"
+#include "base/log_format.hpp"
 #include "base/logger.hpp"
 #include "server/broker.hpp"
 #include "server/config.hpp"
@@ -45,6 +46,12 @@ namespace detail {
 }
 }  // namespace detail
 
+/// Which of the process's standard streams the log goes to (ADR-0037 amendment A1). Stderr is what
+/// systemd and a terminal expect; some container log collectors mark everything on stderr as an
+/// error, and stdout is then where an `info` line belongs. Never a file: Docker and Kubernetes
+/// collect, rotate and ship the streams, and a file would need reopening and permissions.
+enum class LogStream : std::uint8_t { Stderr, Stdout };
+
 /// The settings a host can give an embedded server, as text key/value pairs (ADR-0016 section 6).
 /// Text keys are the one configuration shape every binding can express without sharing any C++
 /// type, and a key is never removed or changes meaning, so adding settings is always compatible.
@@ -54,7 +61,9 @@ namespace detail {
 /// EventQueue::create() validate once, so the rules live in one place each.
 ///
 /// Keys: listen_host, listen_port, threads, allow_origin (repeatable), allow_missing_origin,
-/// log_level (error, warn, info, debug; default info) and log_peer (default false; ADR-0037),
+/// log_level (error, warn, info, debug; default info), log_peer (default false; ADR-0037),
+/// log_format (logfmt, json; default logfmt) and log_stream (stderr, stdout; default stderr;
+/// ADR-0037 amendment A1),
 /// max_message_size, max_connections, max_connections_per_ip (default 100) and
 /// max_new_connections_per_ip_per_second (default 50), both 0 = no limit (ADR-0021),
 /// trusted_proxy (repeatable address or CIDR, at most 64) and client_ip_header (default
@@ -113,6 +122,15 @@ public:
     /// info).
     [[nodiscard]] LogLevel log_level() const noexcept {
         return log_level_;
+    }
+    /// How a log record becomes a line (`log_format`: logfmt or json; default logfmt, the format of
+    /// 1.0 and 1.1; ADR-0037 amendment A1).
+    [[nodiscard]] LogFormat log_format() const noexcept {
+        return log_format_;
+    }
+    /// Which standard stream the log goes to (`log_stream`: stderr or stdout; default stderr).
+    [[nodiscard]] LogStream log_stream() const noexcept {
+        return log_stream_;
     }
     /// The admin listener (ADR-0023): on only once a port was given.
     [[nodiscard]] bool admin_requested() const noexcept {
@@ -238,6 +256,8 @@ private:
     [[nodiscard]] Result<void> add_allow_origin(std::string_view value);
     [[nodiscard]] Result<void> set_allow_missing_origin(std::string_view value);
     [[nodiscard]] Result<void> set_log_level(std::string_view value);
+    [[nodiscard]] Result<void> set_log_format(std::string_view value);
+    [[nodiscard]] Result<void> set_log_stream(std::string_view value);
     [[nodiscard]] Result<void> set_log_peer(std::string_view value);
     [[nodiscard]] Result<void> set_max_message_size(std::string_view value);
     [[nodiscard]] Result<void> set_max_frame_payload(std::string_view value);
@@ -281,7 +301,9 @@ private:
     // Ordered by size, largest first, so the padding analyzer is satisfied (ServerConfig and the
     // strings first, the small integers and flags last).
     ServerConfig server_;
-    LogLevel log_level_ = LogLevel::Info;  ///< ADR-0037: the logger's filter, not the server's
+    LogLevel log_level_ = LogLevel::Info;       ///< ADR-0037: the logger's filter, not the server's
+    LogFormat log_format_ = LogFormat::Logfmt;  ///< amendment A1: the line format
+    LogStream log_stream_ = LogStream::Stderr;  ///< amendment A1: where the lines go
     BrokerConfig broker_;
     EventQueueConfig queue_;
     std::vector<TlsSniSetting> tls_sni_;

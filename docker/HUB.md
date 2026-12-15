@@ -36,6 +36,8 @@ The publish token (`WSRVD_PUBLISH_TOKEN_FILE`) must also be one `wsrvd --generat
 
 Every setting is an environment variable: `WSRVD_` plus the key in upper case (`WSRVD_MAX_CONNECTIONS_PER_IP`, `WSRVD_LISTEN_PORT`, `WSRVD_TRUSTED_PROXY`, ...). Command-line flags and `--config=FILE` still work and override the environment. A mistyped `WSRVD_` variable stops the start and names itself instead of starting a weaker server. All keys: [docs/OPERATIONS.md](https://github.com/DimathJayasinghe/wsrv/blob/main/docs/OPERATIONS.md).
 
+**Logs:** one line per event on stderr, as `key=value` by default. For a log collector set `WSRVD_LOG_FORMAT=json` (one JSON object per line, the same fields) and, if it treats stderr as an error, `WSRVD_LOG_STREAM=stdout`. Rotation is Docker's job: Docker's default `json-file` driver never rotates, so give the container `--log-opt max-size=10m --log-opt max-file=3` (or `logging:` in Compose). Details: [docs/OPERATIONS.md section 2.5](https://github.com/DimathJayasinghe/wsrv/blob/main/docs/OPERATIONS.md).
+
 Defaults are safe: `Origin` is checked, per-IP limits are on, the admin port (`/healthz`, `/readyz`, `/metrics`) is bound to the container's loopback, and the container runs as an unprivileged user (uid 10001). The image has a `HEALTHCHECK`.
 
 Behind a reverse proxy, set `WSRVD_TRUSTED_PROXY` to your proxy so limits and logs see the real client address, and read [docs/DEPLOYMENT.md](https://github.com/DimathJayasinghe/wsrv/blob/main/docs/DEPLOYMENT.md) (systemd unit, Kubernetes manifests, sizing, upgrading).

@@ -14,6 +14,32 @@ namespace {
 using namespace wsrv;
 using namespace std::chrono_literals;
 
+// ADR-0037 amendment A1: how a container's log collector wants the lines.
+TEST(EmbeddedConfigLogging, TheLineFormatAndTheStreamHaveExactNamesAndTheOldBehaviourByDefault) {
+    EmbeddedConfig defaults;
+    EXPECT_EQ(defaults.log_format(), LogFormat::Logfmt) << "a parser written for 1.1 keeps working";
+    EXPECT_EQ(defaults.log_stream(), LogStream::Stderr);
+
+    EmbeddedConfig config;
+    ASSERT_TRUE(config.set("log_format", "json").has_value());
+    ASSERT_TRUE(config.set("log_stream", "stdout").has_value());
+    EXPECT_EQ(config.log_format(), LogFormat::Json);
+    EXPECT_EQ(config.log_stream(), LogStream::Stdout);
+    ASSERT_TRUE(config.set("log_format", "logfmt").has_value());
+    ASSERT_TRUE(config.set("log_stream", "stderr").has_value());
+    EXPECT_EQ(config.log_format(), LogFormat::Logfmt);
+    EXPECT_EQ(config.log_stream(), LogStream::Stderr);
+
+    for (const char* bad : {"JSON", "Json", "text", "", "ndjson", "1"}) {
+        EXPECT_FALSE(config.set("log_format", bad).has_value())
+            << bad << ": a typo must not mean another format";
+    }
+    for (const char* bad : {"STDOUT", "out", "", "file", "syslog", "/var/log/wsrv.log"}) {
+        EXPECT_FALSE(config.set("log_stream", bad).has_value()) << bad;
+    }
+    EXPECT_EQ(config.log_format(), LogFormat::Logfmt) << "a refused value changes nothing";
+}
+
 TEST(EmbeddedConfig, DefaultsAreTheServerDefaultsOnLoopback) {
     const EmbeddedConfig config;
     EXPECT_EQ(config.host(), "127.0.0.1");

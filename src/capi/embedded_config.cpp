@@ -139,6 +139,8 @@ std::optional<Result<void>> EmbeddedConfig::set_more_key(std::string_view key,
     static constexpr std::array kMoreKeys{
         KeyEntry{"first_connection_id", &EmbeddedConfig::set_first_connection_id},
         KeyEntry{"log_level", &EmbeddedConfig::set_log_level},
+        KeyEntry{"log_format", &EmbeddedConfig::set_log_format},
+        KeyEntry{"log_stream", &EmbeddedConfig::set_log_stream},
         KeyEntry{"log_peer", &EmbeddedConfig::set_log_peer},
         KeyEntry{"publish_host", &EmbeddedConfig::set_publish_host},
         KeyEntry{"publish_port", &EmbeddedConfig::set_publish_port},
@@ -294,6 +296,30 @@ Result<void> EmbeddedConfig::set_log_level(std::string_view value) {
         }
     }
     return fail(ErrorCode::InvalidConfig, "config: log_level is error, warn, info or debug");
+}
+
+/// ADR-0037 amendment A1. Exact names, like the level: "JSON" or "text" must not silently mean
+/// something else.
+Result<void> EmbeddedConfig::set_log_format(std::string_view value) {
+    if (value == "logfmt") {
+        log_format_ = LogFormat::Logfmt;
+    } else if (value == "json") {
+        log_format_ = LogFormat::Json;
+    } else {
+        return fail(ErrorCode::InvalidConfig, "config: log_format is logfmt or json");
+    }
+    return {};
+}
+
+Result<void> EmbeddedConfig::set_log_stream(std::string_view value) {
+    if (value == "stderr") {
+        log_stream_ = LogStream::Stderr;
+    } else if (value == "stdout") {
+        log_stream_ = LogStream::Stdout;
+    } else {
+        return fail(ErrorCode::InvalidConfig, "config: log_stream is stderr or stdout");
+    }
+    return {};
 }
 
 /// ADR-0037 section 4: the client address in log lines is personal data, so it is opt-in.

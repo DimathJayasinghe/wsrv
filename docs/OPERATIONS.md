@@ -142,9 +142,11 @@ One event is exactly one line, whatever a client sent: `msg` is quoted, `\` `"` 
 | Key | Default | |
 |---|---|---|
 | `log_level` | `info` | `error`, `warn`, `info` or `debug`. A value below the level costs one comparison. Any other word is a startup error (a typo does not silently mean `info`). |
+| `log_format` | `logfmt` | `logfmt` (the line of section 2.1, the format of 1.0 and 1.1) or `json` (one JSON object per line, section 2.5). Any other word is a startup error. |
+| `log_stream` | `stderr` | `stderr` or `stdout`: which standard stream the lines go to (section 2.5). Never a file. |
 | `log_peer` | `false` | Put the client's address in the lines about a connection. An IP address is personal data (GDPR), so it is off unless you decide you need it: turn it on to find out who is hitting a limit, leave it off to keep the logs free of personal data. |
 
-Flags, `--config` lines and environment: `--log-level=warn`, `log_level = warn`, `WSRVD_LOG_LEVEL=warn`, `WSRVD_LOG_PEER=true`. In the embedded server they are ordinary keys (`log_level`, `log_peer`).
+Flags, `--config` lines and environment: `--log-level=warn`, `log_level = warn`, `WSRVD_LOG_LEVEL=warn`, `WSRVD_LOG_PEER=true`, `WSRVD_LOG_FORMAT=json`, `WSRVD_LOG_STREAM=stdout`. In the embedded server they are ordinary keys (`log_level`, `log_peer`, `log_format`, `log_stream`).
 
 Never logged at any level: tokens and credentials, cookies and other headers, message payloads, anything the client chose (an Origin, a path, a close reason). The line says that the Origin was refused, not which one it was.
 
@@ -188,7 +190,34 @@ Never logged at any level: tokens and credentials, cookies and other headers, me
 
 - **Per event, a burst then a trickle.** Each event may write 10 lines at once, then one a second. What was held back is counted and the next line of that event says `suppressed=N`. A client causing a million refused handshakes costs about one line a second. This holds at every level, `debug` too: on a busy server `conn_open` and `conn_close` are a sample, and `suppressed=` tells you how many there were (the connection counters on `/metrics` are exact).
 - **A stuck destination costs lines, never time.** Each line goes out in one non-blocking write after a check that the descriptor can take it. If stderr is a pipe that nobody reads (a hung log driver), the line is dropped and counted, the I/O loop never waits, and the next line that gets out says `dropped=N`. The counters on `/metrics` are the record that does not depend on the log.
-- **No log thread**, no file, no rotation: stderr is the interface.
+- **No log thread**, no file, no rotation: a standard stream is the interface.
+
+### 2.5 In a container: JSON, stdout, and rotation by the platform
+
+What a log collector (Fluent Bit, Vector, Promtail, the Datadog agent, CloudWatch, the Docker and Kubernetes loggers) wants from a server in a container is the same everywhere: one event per line, structured so that it needs no custom pattern, on a standard stream, with the platform doing the shipping and the rotation. wsrv does the first two with two settings and leaves the third to the platform (as the twelve-factor "logs are an event stream" rule has it). `log_format = json` and `log_stream = stdout` change only how a line looks and where it goes; the events, the rate limits, the bounds and the "never logged" list of section 2.2 are the same.
+
+```
+{"ts":"2026-12-15T05:15:38.142Z","level":"warn","event":"origin_refused","conn":345842827757,"msg":"handshake refused: the Origin header is not allowed"}
+{"ts":"2026-12-15T05:16:02.001Z","level":"warn","event":"ip_limit","suppressed":412,"msg":"server: per-IP limit reached, refusing clients"}
+```
+
+- **The members are the fields of section 2.1, under the same names and in the same order**: `ts` (RFC 3339, UTC, milliseconds), `level`, `event`, then `conn`, `peer`, `suppressed`, `dropped` when present, then `msg`. `conn`, `suppressed` and `dropped` are JSON numbers (a `conn` is below 2^53, so a JavaScript parser reads it exactly); everything else is a string. New members may be added in 1.x; a parser must ignore what it does not know. Map `ts` to the time, `level` to the severity and `msg` to the message in your collector.
+- **A line is still at most 512 bytes and is always one complete object**, whatever a peer sent: `event` and `peer` can only hold letters, digits and `. _ : [ ] % -`, and `msg` is escaped (`"` and `\` with a backslash, `\n \r \t`, every other control byte, 0x7f and every byte from 0x80 up as `\u00NN`, so the line is plain ASCII and valid JSON and valid UTF-8 whatever the input). A message that does not fit ends in `...` inside its string. This was checked with 20,000 random hostile records and with Python's own JSON parser against a running daemon.
+- **Why `stdout`:** `docker logs` and `kubectl logs` show both streams, but several collectors label everything that arrives on stderr as an error (and an alert on "any stderr line" then fires on `info`). With `log_stream = stdout` the severity comes from the `level` member. `stderr` stays the default because systemd, a terminal and every deployment that already reads stderr expect it.
+- **Rotation is the platform's job.** Docker's default `json-file` driver never rotates, so a long-running container's log grows until the disk is full: set `max-size` and `max-file` (the compose files in `examples/` do: three files of 10 MB), or use the `local` driver, which rotates by default. Kubernetes' kubelet rotates container logs itself. wsrv writes no file, so there is nothing to reopen on a signal and no permission to get wrong.
+- **Defaults are unchanged** (`logfmt` on stderr), so a parser written for 1.1 keeps working after an upgrade. Turn JSON on in the deployment that has a collector; keep the readable line for a person at a terminal (`docker compose logs`).
+
+```yaml
+services:
+  wsrvd:
+    image: ghcr.io/dimathjayasinghe/wsrvd:1.1.1
+    environment:
+      WSRVD_LOG_FORMAT: json
+      WSRVD_LOG_STREAM: stdout
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+```
 
 ## 3. Metrics (Prometheus text exposition on a separate admin listener, loopback by default)
 

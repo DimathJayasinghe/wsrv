@@ -42,8 +42,9 @@ protected:
         ::close(fds_[1]);
     }
 
-    wsrv::StreamLogger make(LogLevel level = LogLevel::Info) {
-        return wsrv::StreamLogger{sys, wall, clock, fds_[1], level};
+    wsrv::StreamLogger make(LogLevel level = LogLevel::Info,
+                            wsrv::LogFormat format = wsrv::LogFormat::Logfmt) {
+        return wsrv::StreamLogger{sys, wall, clock, fds_[1], level, format};
     }
     /// Everything written so far.
     std::string drain() {
@@ -81,6 +82,29 @@ TEST_F(StreamLoggerTest, WritesOneWholeLineWithTheWallClockTimestamp) {
     EXPECT_EQ(drain(),
               "ts=2023-11-14T22:13:20.123Z level=warn event=slow_consumer conn=17 "
               "msg=\"closing: queue over its limit\"\n");
+}
+
+// ADR-0037 amendment A1: the same logger, the same bounds, the other line.
+TEST_F(StreamLoggerTest, TheJsonFormatWritesOneWholeObjectPerLine) {
+    auto logger = make(LogLevel::Info, wsrv::LogFormat::Json);
+    logger.log(LogRecord{LogLevel::Warn, "slow_consumer", "closing: queue over its limit", 17, ""});
+    EXPECT_EQ(drain(),
+              "{\"ts\":\"2023-11-14T22:13:20.123Z\",\"level\":\"warn\",\"event\":\"slow_consumer\","
+              "\"conn\":17,\"msg\":\"closing: queue over its limit\"}\n");
+}
+
+TEST_F(StreamLoggerTest, AFloodIsHeldToABurstInJsonTooAndTheNextLineSaysHowManyWereHeldBack) {
+    auto logger = make(LogLevel::Info, wsrv::LogFormat::Json);
+    for (int i = 0; i < 100; ++i) {
+        logger.log(LogLevel::Warn, "ip_limit", "refusing");
+    }
+    const auto first = lines(drain());
+    EXPECT_EQ(first.size(), 10U) << "a burst of 10, as for the key=value line";
+    clock.advance(1100ms);
+    logger.log(LogLevel::Warn, "ip_limit", "refusing");
+    const auto next = lines(drain());
+    ASSERT_EQ(next.size(), 1U);
+    EXPECT_NE(next[0].find("\"suppressed\":90,"), std::string::npos) << next[0];
 }
 
 TEST_F(StreamLoggerTest, BelowTheConfiguredLevelNothingIsWrittenAndEnabledSaysSo) {
