@@ -63,9 +63,6 @@ namespace {
     if (config.threads == 0 || config.threads > kMaxConfiguredThreads) {
         return std::unexpected{bad_config("threads out of range")};
     }
-    if (config.first_connection_id == 0 || config.first_connection_id > kMaxFirstConnectionId) {
-        return std::unexpected{bad_config("first_connection_id must be in [1, 2^50] (ADR-0044)")};
-    }
     if (config.max_connections_per_ip > kMaxConfiguredConnections) {
         return std::unexpected{bad_config("max_connections_per_ip out of range (ADR-0021)")};
     }
@@ -143,6 +140,9 @@ std::size_t effective_max_pending_handshakes(const ServerConfig& config) noexcep
 Result<void> validate(const ServerConfig& config) {
     if (const Result<void> limits = validate_limits(config); !limits) {
         return limits;
+    }
+    if (config.first_connection_id == 0 || config.first_connection_id > kMaxFirstConnectionId) {
+        return std::unexpected{bad_config("first_connection_id must be in [1, 2^50] (ADR-0044)")};
     }
     if (!timer_ok(config.handshake_timeout)) {
         return std::unexpected{bad_config("handshake_timeout must be in (0, 24 h] (T2)")};

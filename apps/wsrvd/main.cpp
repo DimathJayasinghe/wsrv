@@ -84,6 +84,30 @@ wsrv::AdminExtension application_extension(const wsrv::wsrvd::IpcServer& server,
     return extension;
 }
 
+/// The `ipc_ready` line: where the application can connect (the port actually bound for TCP).
+void announce_ipc(wsrv::ILogger& log,
+                  const wsrv::wsrvd::IpcServer& server,
+                  const wsrv::wsrvd::Startup& startup) {
+    if (const std::optional<wsrv::Endpoint> bound = server.tcp_endpoint()) {
+        log.log(wsrv::LogLevel::Info,
+                "ipc_ready",
+                "wsrvd: ipc tcp " + wsrv::format_endpoint(*bound) + " ready");
+    } else {
+        log.log(wsrv::LogLevel::Info,
+                "ipc_ready",
+                "wsrvd: ipc socket " + startup.config.socket_path() + " ready");
+    }
+}
+
+/// Give the WebSocket server's admin pages what only the daemon knows: whether an application is
+/// connected (audit finding G1). Before start(): the I/O thread reads the extension.
+wsrv::Result<void> extend_admin_pages(wsrv::EmbeddedServer& embedded,
+                                      const wsrv::wsrvd::IpcServer& server,
+                                      const wsrv::wsrvd::Startup& startup) {
+    return embedded.set_admin_extension(
+        application_extension(server, startup.config.ready_requires_application()));
+}
+
 /// Create the WebSocket server and the IPC server on `loop`, start the WebSocket threads, run the
 /// loop until it is stopped, and shut everything down in the right order.
 int run_daemon(wsrv::EventLoop& loop,
@@ -110,18 +134,9 @@ int run_daemon(wsrv::EventLoop& loop,
     if (!server) {
         return fail_with("cannot open the IPC socket", server.error());
     }
-    if (const std::optional<wsrv::Endpoint> bound = (*server)->tcp_endpoint()) {
-        log.log(wsrv::LogLevel::Info,
-                "ipc_ready",
-                "wsrvd: ipc tcp " + wsrv::format_endpoint(*bound) + " ready");
-    } else {
-        log.log(wsrv::LogLevel::Info,
-                "ipc_ready",
-                "wsrvd: ipc socket " + startup.config.socket_path() + " ready");
-    }
+    announce_ipc(log, **server, startup);
 
-    if (const wsrv::Result<void> extended = (*embedded)->set_admin_extension(application_extension(
-            **server, startup.config.ready_requires_application()));
+    if (const wsrv::Result<void> extended = extend_admin_pages(**embedded, **server, startup);
         !extended) {
         return fail_with("cannot extend the admin pages", extended.error());
     }

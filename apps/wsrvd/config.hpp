@@ -151,6 +151,10 @@ private:
     /// refusal of a token as a value. @return nothing when `key` is none of them.
     [[nodiscard]] std::optional<Result<void>> set_token_file_key(std::string_view key,
                                                                 std::string_view value);
+    /// ipc_hello_timeout_ms, ipc_stall_ms and ready_requires_application. @return nothing when `key`
+    /// is none of them.
+    [[nodiscard]] std::optional<Result<void>> set_application_key(std::string_view key,
+                                                                  std::string_view value);
     /// ipc_port and ipc_host (ADR-0038). @return nothing when `key` is neither.
     [[nodiscard]] std::optional<Result<void>> set_transport_key(std::string_view key,
                                                                std::string_view value);

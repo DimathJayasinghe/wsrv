@@ -91,7 +91,6 @@ Result<void> EmbeddedConfig::set(std::string_view key, std::string_view value) {
         KeyEntry{"max_fragments", &EmbeddedConfig::set_max_fragments},
         KeyEntry{"max_data_frames_per_second", &EmbeddedConfig::set_max_data_frames_per_second},
         KeyEntry{"max_connections", &EmbeddedConfig::set_max_connections},
-        KeyEntry{"first_connection_id", &EmbeddedConfig::set_first_connection_id},
         KeyEntry{"admin_host", &EmbeddedConfig::set_admin_host},
         KeyEntry{"admin_port", &EmbeddedConfig::set_admin_port},
         KeyEntry{"max_connections_per_ip", &EmbeddedConfig::set_max_connections_per_ip},
@@ -138,6 +137,7 @@ Result<void> EmbeddedConfig::set(std::string_view key, std::string_view value) {
 std::optional<Result<void>> EmbeddedConfig::set_more_key(std::string_view key,
                                                          std::string_view value) {
     static constexpr std::array kMoreKeys{
+        KeyEntry{"first_connection_id", &EmbeddedConfig::set_first_connection_id},
         KeyEntry{"log_level", &EmbeddedConfig::set_log_level},
         KeyEntry{"log_peer", &EmbeddedConfig::set_log_peer},
         KeyEntry{"publish_host", &EmbeddedConfig::set_publish_host},

@@ -326,31 +326,37 @@ std::string EmbeddedServer::tls_detail() const {
     return {};
 }
 
+/// The server this configuration describes, built on the calling (I/O) thread. May throw
+/// ConfigError (a setting that cannot work) or std::bad_alloc.
+std::unique_ptr<Server> EmbeddedServer::build_server() {
+    ServerBuilder builder;
+    config_.apply_to(builder);
+    if (!config_.first_connection_id_set()) {
+        builder.config().first_connection_id = random_first_connection_id(logger_);  // ADR-0044
+    }
+    if (config_.publish_requested()) {
+        builder.publish(config_.publish_host(), config_.publish_port(), publish_sources_);
+    }
+    builder.admin_extension(admin_extension_);
+    builder.handler_factory(*bridge_);
+    builder.logger(logger_);
+    if (config_.handshake_hook()) {
+        builder.handshake_decider(*bridge_);
+    }
+#if defined(WSRV_HAS_TLS)
+    if (tls_) {
+        builder.transport_wrapper(*tls_->wrapper);
+    }
+#endif
+    return builder.build();
+}
+
 /// Runs on the I/O thread for the whole life of the server: the loops belong to the thread that
 /// builds them, so build, run and destroy all happen here (ADR-0013).
 void EmbeddedServer::io_thread_main(std::promise<Started>& ready) {
     std::unique_ptr<Server> server;
     try {
-        ServerBuilder builder;
-        config_.apply_to(builder);
-        if (!config_.first_connection_id_set()) {
-            builder.config().first_connection_id = random_first_connection_id(logger_);
-        }
-        if (config_.publish_requested()) {
-            builder.publish(config_.publish_host(), config_.publish_port(), publish_sources_);
-        }
-        builder.admin_extension(admin_extension_);
-        builder.handler_factory(*bridge_);
-        builder.logger(logger_);
-        if (config_.handshake_hook()) {
-            builder.handshake_decider(*bridge_);
-        }
-#if defined(WSRV_HAS_TLS)
-        if (tls_) {
-            builder.transport_wrapper(*tls_->wrapper);
-        }
-#endif
-        server = builder.build();
+        server = build_server();
         bridge_->use_broker_metrics(server->shared_metrics());  // the broker's counters (ADR-0024)
     } catch (const ConfigError& error) {
         // The code says what kind of failure it is; the message says which field or address.

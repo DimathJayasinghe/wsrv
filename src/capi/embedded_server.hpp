@@ -161,6 +161,7 @@ private:
     };
 
     void io_thread_main(std::promise<Started>& ready);
+    [[nodiscard]] std::unique_ptr<Server> build_server();
     /// Load the certificate when TLS was asked for. Runs in start(), before the thread exists, so
     /// a bad setup is reported by start() and nothing is listening yet.
     [[nodiscard]] Result<void> prepare_tls();

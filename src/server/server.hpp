@@ -164,6 +164,7 @@ private:
     void begin_shutdown();
     void force_shutdown();
     [[nodiscard]] Result<void> start_admin();
+    [[nodiscard]] Result<AdminSources> make_admin_sources();
     [[nodiscard]] Result<void> start_publish();
     [[nodiscard]] Result<void> make_shared_state();
     void note_admin_refusal();
