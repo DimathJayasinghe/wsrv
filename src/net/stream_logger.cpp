@@ -43,7 +43,9 @@ void StreamLogger::log(const LogRecord& record) {
             suppressed = decision.suppressed;
         }
         const std::uint64_t carried = dropped_.exchange(0, std::memory_order_relaxed);
-        const std::string line = format_line(wall_.now(), record, suppressed, carried);
+        const std::string line = format_ == LogFormat::Json
+                                     ? format_json_line(wall_.now(), record, suppressed, carried)
+                                     : format_line(wall_.now(), record, suppressed, carried);
         if (!write_line(line)) {
             dropped_.fetch_add(carried + 1, std::memory_order_relaxed);
         }

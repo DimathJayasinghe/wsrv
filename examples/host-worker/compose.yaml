@@ -11,6 +11,17 @@
 # the form the daemon insists on over TCP, mode 0600, owned by the daemon's uid) into a volume. The token file
 # keeps the rules it has everywhere: Docker Desktop shows a file bind-mounted from your drive as root-owned and
 # world-readable, and the daemon would rightly refuse it.
+# Docker's default `json-file` log driver never rotates: a long-running container's log grows until
+# the disk is full. These are the standard options of the driver (docs.docker.com/engine/logs): at
+# most three files of 10 MB per container. In production, also set WSRVD_LOG_FORMAT=json on the daemon
+# so a log collector (Fluent Bit, Vector, Promtail, the Datadog agent) parses each line without a
+# pattern, and WSRVD_LOG_STREAM=stdout if it marks everything on stderr as an error (OPERATIONS 2.5).
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
 services:
   # Runs once and exits: creates /run/wsrv/ipc.token if it does not exist yet.
   token-init:
@@ -23,6 +34,7 @@ services:
     volumes:
       - secrets:/run/wsrv
     restart: "no"
+    logging: *logging
 
   wsrvd:
     image: ghcr.io/dimathjayasinghe/wsrvd:${WSRV_VERSION:-1.1.1}
@@ -44,6 +56,7 @@ services:
     volumes:
       - secrets:/run/wsrv
     restart: unless-stopped
+    logging: *logging
 
 volumes:
   secrets:

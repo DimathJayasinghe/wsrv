@@ -10,21 +10,22 @@
 
 namespace wsrv::test {
 
-/// Points the process's stderr at a pipe for as long as the object lives, so a test can read what a
-/// started server really wrote (ADR-0037 logs to descriptor 2 and nowhere else). The previous
-/// stderr is put back by the destructor. One at a time; the pipe holds 64 KiB, far more than a test
-/// writes.
-class StderrCapture {
+/// Points one of the process's standard descriptors at a pipe for as long as the object lives, so a
+/// test can read what a started server really wrote (ADR-0037 logs to descriptor 2, or to 1 with
+/// `log_stream = stdout`, amendment A1). The previous descriptor is put back by the destructor. One
+/// per descriptor at a time; the pipe holds 64 KiB, far more than a test writes.
+template <int Target>
+class FdCapture {
 public:
-    StderrCapture() {
+    FdCapture() {
         if (::pipe2(pipe_, O_NONBLOCK | O_CLOEXEC) == 0) {
-            saved_ = ::dup(STDERR_FILENO);
-            ::dup2(pipe_[1], STDERR_FILENO);
+            saved_ = ::dup(Target);
+            ::dup2(pipe_[1], Target);
         }
     }
-    StderrCapture(const StderrCapture&) = delete;
-    StderrCapture& operator=(const StderrCapture&) = delete;
-    ~StderrCapture() {
+    FdCapture(const FdCapture&) = delete;
+    FdCapture& operator=(const FdCapture&) = delete;
+    ~FdCapture() {
         restore();
         for (const int fd : pipe_) {
             if (fd >= 0) {
@@ -59,10 +60,11 @@ public:
         }
         return collected_;
     }
-    /// Put the real stderr back early (so a failing assertion prints where a person can see it).
+    /// Put the real descriptor back early (so a failing assertion prints where a person can see
+    /// it).
     void restore() {
         if (saved_ >= 0) {
-            ::dup2(saved_, STDERR_FILENO);
+            ::dup2(saved_, Target);
             ::close(saved_);
             saved_ = -1;
         }
@@ -73,5 +75,8 @@ private:
     int saved_ = -1;
     std::string collected_;
 };
+
+using StderrCapture = FdCapture<STDERR_FILENO>;
+using StdoutCapture = FdCapture<STDOUT_FILENO>;
 
 }  // namespace wsrv::test

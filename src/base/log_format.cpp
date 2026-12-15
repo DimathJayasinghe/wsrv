@@ -153,11 +153,108 @@ bool append_escaped(std::string& out, std::string_view text, std::size_t max_cha
     return false;
 }
 
+bool append_json_escaped(std::string& out, std::string_view text, std::size_t max_chars) {
+    std::size_t used = 0;
+    for (const char raw : text) {
+        const auto c = static_cast<unsigned char>(raw);
+        std::array<char, 6> piece{};
+        std::size_t length = 0;
+        switch (c) {
+        case '"':
+            piece = {'\\', '"', 0, 0, 0, 0};
+            length = 2;
+            break;
+        case '\\':
+            piece = {'\\', '\\', 0, 0, 0, 0};
+            length = 2;
+            break;
+        case '\n':
+            piece = {'\\', 'n', 0, 0, 0, 0};
+            length = 2;
+            break;
+        case '\r':
+            piece = {'\\', 'r', 0, 0, 0, 0};
+            length = 2;
+            break;
+        case '\t':
+            piece = {'\\', 't', 0, 0, 0, 0};
+            length = 2;
+            break;
+        default:
+            if (c >= 0x20 && c < 0x7f) {
+                piece[0] = raw;
+                length = 1;
+            } else {
+                piece = {'\\', 'u', '0', '0', kHex[c >> 4U], kHex[c & 0x0FU]};
+                length = 6;
+            }
+        }
+        if (used + length > max_chars) {
+            return true;
+        }
+        out.append(piece.data(), length);
+        used += length;
+    }
+    return false;
+}
+
 void append_token(std::string& out, std::string_view text, std::size_t max_chars) {
     const std::size_t count = std::min(text.size(), max_chars);
     for (std::size_t i = 0; i < count; ++i) {
         out.push_back(token_character(static_cast<unsigned char>(text[i])) ? text[i] : '?');
     }
+}
+
+/// The JSON line (ADR-0037 amendment A1). The same fields in the same order as the key=value line.
+/// `event` and `peer` are tokens (letters, digits and `. _ : [ ] % -`), so they need no escaping
+/// and cannot close their string; only `msg` carries free text, and it is escaped. The message gets
+/// whatever room the other fields left under kLogMaxLine (at most kLogMaxMessage), so the object
+/// always closes inside the bound: a line is never cut in the middle of itself.
+std::string format_json_line(WallTime time,
+                             const LogRecord& record,
+                             std::uint64_t suppressed,
+                             std::uint64_t dropped) {
+    std::string line;
+    line.reserve(kLogMaxLine);
+    line += R"({"ts":")";
+    line += format_timestamp(time);
+    line += R"(","level":")";
+    line += level_name(record.level);
+    line += R"(","event":")";
+    if (record.event.empty()) {
+        line += "unknown";
+    } else {
+        append_token(line, record.event, kLogMaxEvent);
+    }
+    line += '"';
+    if (record.conn != 0) {
+        line += R"(,"conn":)";
+        append_number(line, record.conn);
+    }
+    if (!record.peer.empty()) {
+        line += R"(,"peer":")";
+        append_token(line, record.peer, kLogMaxPeer);
+        line += '"';
+    }
+    if (suppressed != 0) {
+        line += R"(,"suppressed":)";
+        append_number(line, suppressed);
+    }
+    if (dropped != 0) {
+        line += R"(,"dropped":)";
+        append_number(line, dropped);
+    }
+    line += R"(,"msg":")";
+    constexpr std::size_t kClosing = 3;   // `"}` and the newline
+    constexpr std::size_t kEllipsis = 3;  // what a cut message ends in
+    const std::size_t reserved = line.size() + kClosing + kEllipsis;
+    const std::size_t room = reserved < kLogMaxLine ? kLogMaxLine - reserved : 0;
+    if (append_json_escaped(line, record.message, std::min(kLogMaxMessage, room))) {
+        line += "...";
+    }
+    line += R"("})";
+    line += '\n';
+    return line;
 }
 
 std::string format_line(WallTime time,

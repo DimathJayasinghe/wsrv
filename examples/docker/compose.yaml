@@ -20,6 +20,17 @@ x-php-image: &php-image
   args:
     WSRV_CLIENT: ${WSRV_CLIENT:-1.0.0}   # pin another version of the PHP package here
 
+# Docker's default `json-file` log driver never rotates: a long-running container's log grows until
+# the disk is full. These are the standard options of the driver (docs.docker.com/engine/logs): at
+# most three files of 10 MB per container. In production, also set WSRVD_LOG_FORMAT=json on the daemon
+# so a log collector (Fluent Bit, Vector, Promtail, the Datadog agent) parses each line without a
+# pattern, and WSRVD_LOG_STREAM=stdout if it marks everything on stderr as an error (OPERATIONS 2.5).
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
 services:
   # Runs once and exits: makes /run/wsrv/publish.token with `wsrvd --generate-token` unless a generated one is
   # already there. The generator never overwrites, so a file of another form (a 1.0 token, which 1.1 refuses)
@@ -33,6 +44,7 @@ services:
     volumes:
       - ipc:/run/wsrv
     restart: "no"
+    logging: *logging
 
   wsrvd:
     image: ghcr.io/dimathjayasinghe/wsrvd:${WSRV_VERSION:-1.1.1}
@@ -58,6 +70,7 @@ services:
     volumes:
       - ipc:/run/wsrv
     restart: unless-stopped
+    logging: *logging
 
   worker:
     build: *php-image
@@ -72,6 +85,7 @@ services:
       - ./worker/worker.php:/app/worker.php:ro
       - ./worker/publish.php:/app/publish.php:ro
     restart: unless-stopped
+    logging: *logging
 
   # The page of the quickstart (web/index.html): a static file server so a browser has an origin to come from.
   # PHP's built-in server is for development only and is bound to the host's loopback here; the library
@@ -90,6 +104,7 @@ services:
       - ./web/index.html:/app/public/index.html:ro
       - ../../clients/js/src:/app/public/js:ro
     restart: unless-stopped
+    logging: *logging
 
 volumes:
   ipc:
