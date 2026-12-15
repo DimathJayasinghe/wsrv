@@ -1,7 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 #include "capi/embedded_server.hpp"
 
+#include "net/system_random.hpp"
+
 #include <algorithm>
+#include <array>
+#include <cstddef>
+#include <cstdint>
 #include <exception>
 #include <new>
 #include <optional>
@@ -17,6 +22,34 @@
 #endif
 
 namespace wsrv {
+
+namespace {
+
+/// Where this run's connection numbers start (ADR-0044, audit finding F1): a random point in
+/// [1, 2^40], so a number that one run handed out (and a browser, a log line or a signature still
+/// remembers) is not handed out again by the next run. 2^40 keeps the number 13 digits at most and
+/// the chance that two runs with a million connections each overlap near 2 in 10^6. If the kernel's
+/// random source fails the numbers start at 1 and the operator is told: that is the old behaviour,
+/// not an outage.
+std::uint64_t random_first_connection_id(ILogger& logger) {
+    constexpr std::uint64_t kRange = std::uint64_t{1} << 40U;
+    SystemRandom random;
+    std::array<std::byte, 8> bytes{};
+    if (const Result<void> filled = random.fill(MutableByteView{bytes}); !filled) {
+        logger.log(
+            LogLevel::Warn,
+            "connection_numbers",
+            "server: no random source, connection numbers start at 1 and repeat after a restart");
+        return 1;
+    }
+    std::uint64_t value = 0;
+    for (const std::byte b : bytes) {
+        value = (value << 8U) | static_cast<std::uint64_t>(b);
+    }
+    return 1 + (value & (kRange - 1));
+}
+
+}  // namespace
 
 #if defined(WSRV_HAS_TLS)
 
@@ -138,6 +171,16 @@ Result<void> EmbeddedServer::check_process() const {
 }
 
 // ---- lifecycle ---------------------------------------------------------------------------------
+
+Result<void> EmbeddedServer::set_admin_extension(AdminExtension extension) {
+    if (started_.load()) {
+        return fail(ErrorCode::InvalidArgument,
+                    "embedded server: the admin extension is set before start()");
+    }
+    admin_extension_ =
+        std::move(extension);  // the I/O thread does not exist yet: start() creates it
+    return {};
+}
 
 Result<void> EmbeddedServer::start() {
     if (const Result<void> same = check_process(); !same) {
@@ -283,27 +326,37 @@ std::string EmbeddedServer::tls_detail() const {
     return {};
 }
 
+/// The server this configuration describes, built on the calling (I/O) thread. May throw
+/// ConfigError (a setting that cannot work) or std::bad_alloc.
+std::unique_ptr<Server> EmbeddedServer::build_server() {
+    ServerBuilder builder;
+    config_.apply_to(builder);
+    if (!config_.first_connection_id_set()) {
+        builder.config().first_connection_id = random_first_connection_id(logger_);  // ADR-0044
+    }
+    if (config_.publish_requested()) {
+        builder.publish(config_.publish_host(), config_.publish_port(), publish_sources_);
+    }
+    builder.admin_extension(admin_extension_);
+    builder.handler_factory(*bridge_);
+    builder.logger(logger_);
+    if (config_.handshake_hook()) {
+        builder.handshake_decider(*bridge_);
+    }
+#if defined(WSRV_HAS_TLS)
+    if (tls_) {
+        builder.transport_wrapper(*tls_->wrapper);
+    }
+#endif
+    return builder.build();
+}
+
 /// Runs on the I/O thread for the whole life of the server: the loops belong to the thread that
 /// builds them, so build, run and destroy all happen here (ADR-0013).
 void EmbeddedServer::io_thread_main(std::promise<Started>& ready) {
     std::unique_ptr<Server> server;
     try {
-        ServerBuilder builder;
-        config_.apply_to(builder);
-        if (config_.publish_requested()) {
-            builder.publish(config_.publish_host(), config_.publish_port(), publish_sources_);
-        }
-        builder.handler_factory(*bridge_);
-        builder.logger(logger_);
-        if (config_.handshake_hook()) {
-            builder.handshake_decider(*bridge_);
-        }
-#if defined(WSRV_HAS_TLS)
-        if (tls_) {
-            builder.transport_wrapper(*tls_->wrapper);
-        }
-#endif
-        server = builder.build();
+        server = build_server();
         bridge_->use_broker_metrics(server->shared_metrics());  // the broker's counters (ADR-0024)
     } catch (const ConfigError& error) {
         // The code says what kind of failure it is; the message says which field or address.

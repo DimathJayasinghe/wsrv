@@ -12,6 +12,7 @@
 #include <array>
 #include <chrono>
 #include <cstdint>
+#include <atomic>
 #include <memory>
 #include <optional>
 #include <string_view>
@@ -117,6 +118,13 @@ public:
     /// HELLO; over TCP a connection that has not is waiting, not a consumer).
     [[nodiscard]] bool has_consumer() const noexcept;
 
+    /// True from the moment an application's HELLO is accepted until its link ends: the fact
+    /// `/readyz` and the metrics report (audit finding G1). Written on the loop thread, read from
+    /// any thread; a holder that outlives the server keeps a valid flag, and it reads false then.
+    [[nodiscard]] std::shared_ptr<const std::atomic<bool>> application_flag() const noexcept {
+        return application_flag_;
+    }
+
     /// How many TCP connections may wait for their HELLO at once (ADR-0038 section 5). To keep the
     /// real application out an attacker must make more than this many connections inside the window
     /// between its connect and its HELLO being read. Public so that the tests can say "a full room".
@@ -206,6 +214,7 @@ private:
     std::optional<TimerHandle> retry_;
     std::optional<TimerHandle> grace_timer_;  ///< armed while stale connections await 1012
     std::optional<TimerHandle> close_retry_;  ///< armed while a loop has refused a stale close
+    std::shared_ptr<std::atomic<bool>> application_flag_ = std::make_shared<std::atomic<bool>>(false);
     std::unique_ptr<Peer> peer_;  ///< the application (on a Unix socket, also before its HELLO)
     /// TCP only: connections that have not said HELLO, oldest first, `waiting_count_` of them.
     /// Fixed slots: no allocation, and a flood cannot grow it.

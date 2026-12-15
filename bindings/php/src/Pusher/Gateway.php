@@ -170,7 +170,7 @@ final class Gateway
 
     public function opened(int $conn): void
     {
-        $state = new ConnState(SocketId::generate($conn), (float) $this->config->messageBurst, ($this->clock)());
+        $state = new ConnState($this->config->newSocketId($conn), (float) $this->config->messageBurst, ($this->clock)());
         $this->conns[$conn] = $state;
         $this->opened++;
         $this->link->send($conn, Frame::encode('pusher:connection_established', [

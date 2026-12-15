@@ -67,6 +67,49 @@ test('pusher socket id: anything that is not digits.digits is refused', function
     assertSame(9223372036854775807, SocketId::connection('9223372036854775807.1'));
 });
 
+// Audit finding F1: `toOthers()` leaves the connection named by the X-Socket-ID header out of a broadcast. That header is
+// written by the browser, and the connection number in it is a small counter, so any signed-in user could name another
+// user's connection and hide the broadcasts they cause from that user. With the app secret the second number carries a
+// 21-bit tag only this app can make, so a number the browser did not get from the gateway names nobody.
+test('pusher socket id with a secret: the second number carries a tag, and the connection is read back only if the tag is right', function () {
+    $id = SocketId::generate(4242, PUSHER_SECRET);
+    assertTrue(preg_match('/\A4242\.[0-9]{1,10}\z/', $id) === 1, 'shape: ' . $id);
+    assertSame(4242, SocketId::connection($id, PUSHER_SECRET));
+    assertSame(4242, SocketId::connection($id), 'without a secret the shape is all that is read, as before');
+    $draws = [];
+    for ($i = 0; $i < 64; $i++) {
+        $draws[SocketId::generate(4242, PUSHER_SECRET)] = true;
+    }
+    assertTrue(count($draws) > 1, 'a random half (the salt), so one connection number does not always give one id');
+});
+
+test('pusher socket id with a secret: another connection, another secret, a flipped bit and a plain random id name nobody', function () {
+    $id = SocketId::generate(4242, PUSHER_SECRET);
+    [$conn, $second] = explode('.', $id);
+    assertSame(null, SocketId::connection('4243.' . $second, PUSHER_SECRET), 'the same tag on the victim next door');
+    assertSame(null, SocketId::connection('1.' . $second, PUSHER_SECRET));
+    assertSame(null, SocketId::connection($id, PUSHER_SECRET . 'x'), 'another secret');
+    foreach ([0, 1, 7, 20] as $bit) {   // each of the 21 tag bits counts (bit 20 is the top one)
+        $flipped = $conn . '.' . ((int) $second ^ (1 << $bit));
+        assertSame(null, SocketId::connection($flipped, PUSHER_SECRET), "tag bit $bit flipped");
+    }
+    // The browser's own guess: the connection of the neighbour with any second number it likes.
+    $accepted = 0;
+    for ($guess = 1; $guess <= 5000; $guess++) {
+        $accepted += SocketId::connection('4243.' . $guess, PUSHER_SECRET) === null ? 0 : 1;
+    }
+    assertTrue($accepted <= 3, "5000 guesses of a 2^-21 tag: accepted $accepted");   // expected 0.002; 3 would be a broken tag
+    assertSame(null, SocketId::connection('4242.12345', PUSHER_SECRET), 'a made-up second number');
+});
+
+test('pusher socket id with a secret: still two numbers and a dot, and still shaped for pusher-js', function () {
+    for ($i = 0; $i < 200; $i++) {
+        $id = SocketId::generate(PHP_INT_MAX, PUSHER_SECRET);
+        assertTrue(preg_match('/\A[1-9][0-9]{0,18}\.[0-9]{1,10}\z/', $id) === 1, 'shape: ' . $id);
+        assertSame(PHP_INT_MAX, SocketId::connection($id, PUSHER_SECRET));
+    }
+});
+
 // ---- ChannelName ----------------------------------------------------------------------------------
 
 test('pusher channel name: kinds by prefix', function () {

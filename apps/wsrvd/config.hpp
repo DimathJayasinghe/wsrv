@@ -39,6 +39,9 @@ namespace wsrv::wsrvd {
 ///   ipc_hello_timeout_ms how long a new connection may take to say HELLO (default 5000)
 ///   ipc_stall_ms         how long the application may leave our output unread before we close
 ///                        the link (default 10000, 100 to 600000)
+///   ready_requires_application  true: `/readyz` is 503 while no application is connected, so a
+///                        load balancer or kubelet takes a daemon whose worker is gone out of
+///                        rotation (default false; needs admin_port to have any effect)
 ///
 /// There is deliberately NO `ipc_token` key: a secret on the command line is visible to every
 /// local user in `ps` and /proc/<pid>/cmdline, and one in a world-readable config file is no
@@ -137,12 +140,21 @@ public:
     [[nodiscard]] std::chrono::milliseconds stall_timeout() const noexcept {
         return stall_timeout_;
     }
+    /// True when `/readyz` must answer 503 while no application is connected (audit finding G1).
+    /// Off by default: a probe that meant "the daemon accepts" keeps meaning that.
+    [[nodiscard]] bool ready_requires_application() const noexcept {
+        return ready_requires_application_;
+    }
 
 private:
     /// The token file keys: publish_token_file (ADR-0028) and admin_token_file (ADR-0041), and the
     /// refusal of a token as a value. @return nothing when `key` is none of them.
     [[nodiscard]] std::optional<Result<void>> set_token_file_key(std::string_view key,
                                                                 std::string_view value);
+    /// ipc_hello_timeout_ms, ipc_stall_ms and ready_requires_application. @return nothing when `key`
+    /// is none of them.
+    [[nodiscard]] std::optional<Result<void>> set_application_key(std::string_view key,
+                                                                  std::string_view value);
     /// ipc_port and ipc_host (ADR-0038). @return nothing when `key` is neither.
     [[nodiscard]] std::optional<Result<void>> set_transport_key(std::string_view key,
                                                                std::string_view value);
@@ -166,6 +178,7 @@ private:
     bool max_frame_lowered_ = false;
     std::chrono::milliseconds hello_timeout_ = kDefaultHelloTimeout;
     std::chrono::milliseconds stall_timeout_ = kDefaultStallTimeout;
+    bool ready_requires_application_ = false;
 };
 
 }  // namespace wsrv::wsrvd

@@ -304,6 +304,20 @@ test('pusher gateway: a new connection is told its socket id and the activity ti
     assertTrue(preg_match('/\A41\.[0-9]+\z/', $frame['data']['socket_id']) === 1);
 });
 
+test('pusher gateway: the socket id it gives a browser is one the broadcaster honours, and a made-up one names nobody (ADR-0044)', function () {
+    [$gw, $link] = gateway();
+    $config = new GatewayConfig(GW_KEY, GW_SECRET);   // what the Laravel broadcaster holds: the same app key and secret
+    $id = open_conn($gw, $link, 41);
+    assertSame(41, $config->connectionOfSocketId($id), 'toOthers() leaves the sender out');
+    assertSame(null, $config->connectionOfSocketId('41.1'), 'a browser that writes its own second number');
+    assertSame(null, $config->connectionOfSocketId('42.' . explode('.', $id)[1]), 'the same tag on the neighbour');
+    $other = new GatewayConfig(GW_KEY, 'another-secret-another-secret');
+    assertSame(null, $other->connectionOfSocketId($id), 'another app');
+    // Two connections with the same number (after a daemon restart) still get ids that verify.
+    [$gw2, $link2] = gateway();
+    assertSame(41, $config->connectionOfSocketId(open_conn($gw2, $link2, 41)));
+});
+
 test('pusher gateway: ping is answered with pong and pong is ignored', function () {
     [$gw, $link] = gateway();
     open_conn($gw, $link, 1);

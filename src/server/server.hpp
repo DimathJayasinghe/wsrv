@@ -55,6 +55,10 @@ struct ServerDeps {
     /// (at least kMinAdminTokenBytes; `/healthz` and `/readyz` stay open). Ignored when
     /// ServerConfig::admin is unset. Borrowed; must outlive the Server.
     const std::string* admin_token = nullptr;
+    /// Audit finding G1: lines for `/metrics` and a condition for `/readyz` from the program that
+    /// owns the server. Ignored when ServerConfig::admin is unset. Borrowed; must outlive the
+    /// Server; its functions run on loop 0 and must not block.
+    const AdminExtension* admin_extension = nullptr;
 };
 
 /// A WebSocket server (Facade): accepts connections, runs them on one or more loops, shuts them
@@ -160,6 +164,7 @@ private:
     void begin_shutdown();
     void force_shutdown();
     [[nodiscard]] Result<void> start_admin();
+    [[nodiscard]] Result<AdminSources> make_admin_sources();
     [[nodiscard]] Result<void> start_publish();
     [[nodiscard]] Result<void> make_shared_state();
     void note_admin_refusal();
@@ -171,6 +176,7 @@ private:
     IHandshakeDecider* decider_;             // null = the hook is off
     const PublishSources* publish_sources_;  // null = no publish endpoint; borrowed
     const std::string* admin_token_;         // null = /metrics is open; borrowed (ADR-0041)
+    const AdminExtension* admin_extension_;  // null = none; borrowed (audit finding G1)
     ITransportWrapper* wrapper_;             // null = plain TCP
     LinuxSyscalls own_sys_;
     SteadyClock own_clock_;

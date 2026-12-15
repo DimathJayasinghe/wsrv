@@ -10,6 +10,7 @@
 #include <cstddef>
 #include <memory>
 #include <optional>
+#include <set>
 #include <string>
 #include <thread>
 #include <vector>
@@ -172,6 +173,45 @@ TEST(EmbeddedServer, AMessageGoesThroughTheHostAndBack) {
     const auto reply = client.read_frame();
     ASSERT_TRUE(reply.has_value());
     EXPECT_EQ(reply->payload, "pong");
+}
+
+/// The number of the first connection a started server hands out.
+ConnectionId first_connection_number() {
+    const auto server = started();
+    TcpClient client{server->port()};
+    EXPECT_TRUE(client.upgrade());
+    const auto open = server->poll(3000ms);
+    EXPECT_TRUE(open.has_value());
+    return open ? open->conn : 0;
+}
+
+// ADR-0044 (audit finding F1): connection numbers restarted at 1 with every daemon, so a socket id
+// (`<number>.<tag>`, which the browser keeps and a signature names) could meet a different
+// connection after a restart: a signature collected for number 57 once is good for number 57 again.
+// The number now starts at a random point in each daemon's life, and so does not repeat from one
+// run to the next.
+TEST(EmbeddedServer, ConnectionNumbersDoNotRepeatFromOneDaemonToTheNext) {
+    std::set<ConnectionId> firsts;
+    for (int run = 0; run < 6; ++run) {
+        const ConnectionId first = first_connection_number();
+        EXPECT_GE(first, 1U);
+        EXPECT_LE(first, ConnectionId{1} << 40U) << "the range keeps the number a few digits long";
+        firsts.insert(first);
+    }
+    EXPECT_EQ(firsts.size(), 6U) << "a repeat of a number drawn from 2^40 would mean no randomness";
+}
+
+TEST(EmbeddedServer, AnOperatorMayPinTheFirstNumberForATest) {
+    EmbeddedConfig config = base_config();
+    ASSERT_TRUE(config.set("first_connection_id", "1").has_value());
+    const auto server = started(config);
+    TcpClient client{server->port()};
+    ASSERT_TRUE(client.upgrade());
+    const auto open = server->poll(3000ms);
+    ASSERT_TRUE(open.has_value());
+    EXPECT_EQ(open->conn, 1U);
+    EXPECT_FALSE(EmbeddedConfig{}.set("first_connection_id", "0").has_value());
+    EXPECT_FALSE(EmbeddedConfig{}.set("first_connection_id", "nope").has_value());
 }
 
 TEST(EmbeddedServer, PollWithNothingWaitingTimesOutAfterAboutTheTimeout) {

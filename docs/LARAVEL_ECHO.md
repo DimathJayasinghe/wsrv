@@ -131,7 +131,7 @@ The browser's `Origin` must be in `--allow-origin`. Channel names are limited to
 | Public channels, `broadcast()`, `broadcastAs()`, `broadcastWith()` | yes |
 | Private channels and `Broadcast::channel()` callbacks | yes: the signature is bound to the browser's socket id and the channel |
 | Presence channels: `here`, `joining`, `leaving` | yes, per daemon; a user with two tabs is one member until the last tab leaves |
-| `toOthers()` | yes, through the sender's socket id |
+| `toOthers()` | yes, through the sender's socket id (the id carries an HMAC tag made with the app secret, so an id the gateway did not give that browser leaves nobody out: ADR-0044) |
 | Whispers (`.whisper()`, `listenForWhisper()`) | yes, only between members of a private or presence channel, rate limited; not on encrypted channels |
 | Encrypted channels (`private-encrypted-*`) | yes, with `ext-sodium` and a master key; without a key, broadcasting to one is an error and never sends plaintext |
 | Pusher's HTTP API (`pusher/pusher-php-server` pointed at wsrv, `/apps/.../events`) | no |

@@ -148,6 +148,17 @@ Result<void> DaemonConfig::set(std::string_view key, std::string_view value) {
         explicit_max_frame_ = *number;
         return {};
     }
+    if (const std::optional<Result<void>> application = set_application_key(key, value)) {
+        return *application;
+    }
+    return embedded_.set(key, value);
+}
+
+/// The keys about the link to the application: its timeouts, and whether `/readyz` waits for it
+/// (audit finding G1). Apart from `set` so that function stays within the size the linter allows.
+/// @return nothing when `key` is not one of them.
+std::optional<Result<void>> DaemonConfig::set_application_key(std::string_view key,
+                                                              std::string_view value) {
     if (key == "ipc_hello_timeout_ms") {
         return parse_millis(value,
                             {std::chrono::milliseconds{1},
@@ -162,7 +173,18 @@ Result<void> DaemonConfig::set(std::string_view key, std::string_view value) {
                              "config: ipc_stall_ms must be a number from 100 to 600000"},
                             stall_timeout_);
     }
-    return embedded_.set(key, value);
+    if (key == "ready_requires_application") {
+        if (value == "true" || value == "1") {  // exactly these four, as every other boolean
+            ready_requires_application_ = true;
+        } else if (value == "false" || value == "0") {
+            ready_requires_application_ = false;
+        } else {
+            return fail(ErrorCode::InvalidConfig,
+                        "config: ready_requires_application must be true, false, 1 or 0");
+        }
+        return Result<void>{};
+    }
+    return std::nullopt;
 }
 
 Result<void> DaemonConfig::apply_argument(std::string_view argument) {
@@ -245,6 +267,10 @@ Result<void> DaemonConfig::finish() {
     // The token protects the admin listener, so without a port it is most likely a mistyped key.
     if (!admin_token_file_.empty() && !embedded_.admin_requested()) {
         return fail(ErrorCode::InvalidConfig, "config: admin_token_file needs admin_port");
+    }
+    // /readyz is a page of the admin listener: the setting would do nothing without one.
+    if (ready_requires_application_ && !embedded_.admin_requested()) {
+        return fail(ErrorCode::InvalidConfig, "config: ready_requires_application needs admin_port");
     }
     const std::size_t message = embedded_.server().session.assembler.max_message_size;
     if (explicit_max_frame_ != 0) {

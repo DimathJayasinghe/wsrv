@@ -193,6 +193,21 @@ final class GatewayConfig
         return Signature::verify($this->appKey, $this->appSecret, $socketId, $channel, $channelData, $auth);
     }
 
+    /** The socket id the gateway gives a new connection: tagged with the app secret (see SocketId). */
+    public function newSocketId(int $connection): string
+    {
+        return SocketId::generate($connection, $this->appSecret);
+    }
+
+    /**
+     * The connection a socket id from a browser's header names, or null if the gateway did not make it. Used for
+     * `toOthers()`; a null leaves nobody out, which is the safe way to be wrong (SocketId, audit finding F1).
+     */
+    public function connectionOfSocketId(string $socketId): ?int
+    {
+        return SocketId::connection($socketId, $this->appSecret);
+    }
+
     /** @return array<string, mixed> */
     public function __debugInfo(): array
     {

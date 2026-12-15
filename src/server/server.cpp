@@ -22,10 +22,12 @@ namespace wsrv {
 Server::Server(Key /*unused*/, ServerConfig config, const ServerDeps& deps)
     : config_{std::move(config)}, factory_{*deps.factory}, decider_{deps.decider},
       publish_sources_{deps.publish}, admin_token_{deps.admin_token},
-      wrapper_{deps.transport_wrapper},
+      admin_extension_{deps.admin_extension}, wrapper_{deps.transport_wrapper},
       sys_{deps.sys != nullptr ? *deps.sys : static_cast<ISyscalls&>(own_sys_)},
       clock_{deps.clock != nullptr ? *deps.clock : static_cast<const IClock&>(own_clock_)},
-      logger_{deps.logger != nullptr ? *deps.logger : static_cast<ILogger&>(own_logger_)} {}
+      logger_{deps.logger != nullptr ? *deps.logger : static_cast<ILogger&>(own_logger_)},
+      last_id_{config_.first_connection_id - 1} {
+}  // validate() keeps it in [1, 2^50]: no underflow
 
 Server::~Server() = default;
 
@@ -221,6 +223,32 @@ Result<void> Server::start_publish() {
     return {};
 }
 
+/// What the admin pages read: the counters, whether a shutdown has begun, and what the program that
+/// owns the server added (AdminExtension, ADR-0044): its metric lines and its say in `/readyz`.
+Result<AdminSources> Server::make_admin_sources() {
+    AdminSources sources;
+    try {
+        sources.metrics_text = [this] {
+            std::string page = metrics_text();
+            if (admin_extension_ != nullptr && admin_extension_->metrics_text) {
+                page += admin_extension_->metrics_text();
+            }
+            return page;
+        };
+        sources.ready = [this] {
+            return !shutting_down_ && (admin_extension_ == nullptr || !admin_extension_->ready ||
+                                       admin_extension_->ready());
+        };
+        if (admin_token_ != nullptr) {
+            sources.token = *admin_token_;
+            sources.unauthorized = [this] { note_admin_refusal(); };
+        }
+    } catch (const std::bad_alloc&) {
+        return fail(ErrorCode::ResourceExhausted, "server: out of memory");
+    }
+    return sources;
+}
+
 /// The admin listener, on loop 0 (ADR-0023 section 3). Its pages read what already exists: the
 /// counters, the live count and whether a shutdown has begun (a loop-0 flag, read on loop 0).
 Result<void> Server::start_admin() {
@@ -234,18 +262,11 @@ Result<void> Server::start_admin() {
     if (admin_token_ != nullptr && admin_token_->size() < kMinAdminTokenBytes) {
         return fail(ErrorCode::InvalidConfig, "admin: the token needs at least 32 bytes");
     }
-    AdminSources sources;
-    try {
-        sources.metrics_text = [this] { return metrics_text(); };
-        sources.ready = [this] { return !shutting_down_; };
-        if (admin_token_ != nullptr) {
-            sources.token = *admin_token_;
-            sources.unauthorized = [this] { note_admin_refusal(); };
-        }
-    } catch (const std::bad_alloc&) {
-        return fail(ErrorCode::ResourceExhausted, "server: out of memory");
+    auto sources = make_admin_sources();
+    if (!sources) {
+        return std::unexpected{sources.error()};
     }
-    auto endpoint = AdminEndpoint::create(main_->loop(), sys_, admin, std::move(sources));
+    auto endpoint = AdminEndpoint::create(main_->loop(), sys_, admin, std::move(*sources));
     if (!endpoint) {
         return std::unexpected{endpoint.error()};
     }

@@ -74,6 +74,11 @@ ServerBuilder::admin(std::string_view ip, std::uint16_t port, const std::string&
     return *this;
 }
 
+ServerBuilder& ServerBuilder::admin_extension(const AdminExtension& extension) noexcept {
+    deps_.admin_extension = &extension;
+    return *this;
+}
+
 ServerBuilder& ServerBuilder::handler_factory(IHandlerFactory& factory) noexcept {
     deps_.factory = &factory;
     return *this;

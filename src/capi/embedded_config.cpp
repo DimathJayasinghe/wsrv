@@ -137,6 +137,7 @@ Result<void> EmbeddedConfig::set(std::string_view key, std::string_view value) {
 std::optional<Result<void>> EmbeddedConfig::set_more_key(std::string_view key,
                                                          std::string_view value) {
     static constexpr std::array kMoreKeys{
+        KeyEntry{"first_connection_id", &EmbeddedConfig::set_first_connection_id},
         KeyEntry{"log_level", &EmbeddedConfig::set_log_level},
         KeyEntry{"log_peer", &EmbeddedConfig::set_log_peer},
         KeyEntry{"publish_host", &EmbeddedConfig::set_publish_host},
@@ -367,6 +368,16 @@ Result<void> EmbeddedConfig::set_max_connections(std::string_view value) {
         return std::unexpected{number.error()};
     }
     server_.max_connections = *number;
+    return {};
+}
+
+Result<void> EmbeddedConfig::set_first_connection_id(std::string_view value) {
+    const auto number = parse_number<std::uint64_t>(value);
+    if (!number || *number == 0 || *number > kMaxFirstConnectionId) {
+        return fail(ErrorCode::InvalidConfig, "config: first_connection_id needs a number 1..2^50");
+    }
+    server_.first_connection_id = *number;
+    first_connection_id_set_ = true;
     return {};
 }
 

@@ -141,6 +141,9 @@ Result<void> validate(const ServerConfig& config) {
     if (const Result<void> limits = validate_limits(config); !limits) {
         return limits;
     }
+    if (config.first_connection_id == 0 || config.first_connection_id > kMaxFirstConnectionId) {
+        return std::unexpected{bad_config("first_connection_id must be in [1, 2^50] (ADR-0044)")};
+    }
     if (!timer_ok(config.handshake_timeout)) {
         return std::unexpected{bad_config("handshake_timeout must be in (0, 24 h] (T2)")};
     }

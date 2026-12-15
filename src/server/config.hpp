@@ -44,6 +44,13 @@ inline constexpr std::size_t kMaxConfiguredBufferedBytes = std::size_t{1} << 40;
 /// the composition root constructs a Server from an unvalidated config.
 struct ServerConfig {
     Endpoint listen;
+    /// The number of the first connection; the next ones count up. A connection's number is the
+    /// name the application, the logs and a browser's socket id know it by, so a number that
+    /// restarts at 1 with every start is a name the next run hands out again (ADR-0044, audit
+    /// finding F1). The library default stays 1 (a test, an embedder that wants small numbers); the
+    /// embedded server, and so `wsrvd`, starts at a random point unless `first_connection_id` is
+    /// set. 1 .. kMaxFirstConnectionId.
+    std::uint64_t first_connection_id = 1;
     std::size_t max_connections = 10000;  ///< further connections are accepted and closed (FR-S1)
     /// Per client address (IPv4, or the /64 of an IPv6 address; ADR-0021): live connections, and
     /// new connections per second (a connection performs one handshake). `0` = no limit. Over a
@@ -106,6 +113,9 @@ struct ServerConfig {
 
 /// Hard ceilings (SECURITY_DESIGN section 3): a misconfiguration is rejected, never honoured.
 inline constexpr std::size_t kMaxConfiguredConnections = std::size_t{1} << 20;
+/// The largest `first_connection_id`: 2^50, so that a counter that starts there cannot reach 2^63
+/// (the PHP integer, the JSON number and the SQL bigint all stop there) in any realistic lifetime.
+inline constexpr std::uint64_t kMaxFirstConnectionId = std::uint64_t{1} << 50;
 inline constexpr std::size_t kMaxConfiguredThreads = 256;
 inline constexpr std::uint32_t kMaxConfiguredNewConnectionsPerSecond = 1'000'000;
 inline constexpr std::size_t kMaxConfiguredAdminConnections = 64;

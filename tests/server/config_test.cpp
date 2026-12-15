@@ -47,6 +47,25 @@ TEST(ServerConfig, DefaultsMatchTheRequirementsTable) {  // REQUIREMENTS section
     EXPECT_FALSE(config.session.assembler.streaming);  // buffered delivery by default
 }
 
+// ADR-0044 (audit finding F1): a number that restarts at 1 with every daemon is a name that the
+// next daemon hands out again, so anything a client keeps and shows back (a socket id, a signature
+// that names it) can meet a different connection. The library default stays 1; the embedded server
+// starts elsewhere (see EmbeddedServer.ConnectionNumbersDoNotRepeatFromOneDaemonToTheNext).
+TEST(ServerConfig, TheFirstConnectionNumberDefaultsToOneAndIsRangeChecked) {
+    EXPECT_EQ(ServerConfig{}.first_connection_id, 1U);
+    for (const wsrv::ConnectionId bad :
+         {wsrv::ConnectionId{0}, wsrv::kMaxFirstConnectionId + 1, ~wsrv::ConnectionId{0}}) {
+        ServerConfig config;
+        config.first_connection_id = bad;
+        EXPECT_FALSE(validate(config).has_value()) << bad;
+    }
+    for (const wsrv::ConnectionId good : {wsrv::ConnectionId{1}, wsrv::kMaxFirstConnectionId}) {
+        ServerConfig config;
+        config.first_connection_id = good;
+        EXPECT_TRUE(validate(config).has_value()) << good;
+    }
+}
+
 TEST(ServerConfig, TheDefaultsAreValid) {
     EXPECT_TRUE(validate(ServerConfig{}).has_value());
 }

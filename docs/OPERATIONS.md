@@ -20,7 +20,7 @@ The defaults and the allowed range of every limit are in `docs/REQUIREMENTS.md` 
 | Compression | `permessage_deflate`, `deflate_server_max_window_bits`, `deflate_server_no_context_takeover`, `deflate_level`, `deflate_min_size`, `deflate_max_ratio` (section 1.1) |
 | Observability | `admin_host`, `admin_port` (section 3.1), `log_level`, `log_peer` (section 2) |
 | Rooms and publishing | `broker`, `broker_max_topics`, `broker_max_subscribers_per_topic`, `broker_max_topics_per_connection`, `broker_max_subscriptions`, `broker_max_payload_bytes`, `publish_host`, `publish_port`, `publish_token_file` (sections 3.1.1, 3.2) |
-| `wsrvd` only | `ipc_socket` or `ipc_port` and `ipc_host` (one of the two transports, section 7), `ipc_token_file`, `ipc_max_frame`, `ipc_hello_timeout_ms`, `ipc_stall_ms` (section 7) |
+| `wsrvd` only | `ipc_socket` or `ipc_port` and `ipc_host` (one of the two transports, section 7), `ipc_token_file`, `ipc_max_frame`, `ipc_hello_timeout_ms`, `ipc_stall_ms` (section 7), `ready_requires_application` (section 3.1) |
 
 The IPC and publish tokens are never keys: they would show in `ps` and `/proc`, so only a file (mode 0600, yours) can carry them.
 
@@ -127,7 +127,7 @@ ts=2026-11-26T12:00:09.001Z level=warn event=ip_limit suppressed=412 msg="server
 | `ts` | RFC 3339, UTC, milliseconds |
 | `level` | `error`, `warn`, `info` or `debug` |
 | `event` | a stable name (section 2.3): match on this in alerts, not on the text |
-| `conn` | the connection number, to follow one connection through its lines; absent when the line is not about one (the same number the application sees as the connection id) |
+| `conn` | the connection number, to follow one connection through its lines; absent when the line is not about one (the same number the application sees as the connection id). Since the audit release each daemon run starts counting at a random point in [1, 2^40] (so the first connection is not `conn=1` and a number is not reused by the next run; ADR-0044), set `first_connection_id` to start elsewhere |
 | `peer` | the client address, **only with `log_peer`** (section 2.2) |
 | `suppressed` | present when the line stands for more than one: how many of this event were held back since the last line (section 2.4) |
 | `dropped` | present when earlier lines could not be written (section 2.4) |
@@ -197,6 +197,7 @@ ADR-0023. Counters live in one bank per loop (relaxed atomics, no lock) and are 
 | Metric | Type | Status |
 |---|---|---|
 | `wsrv_connections_current` | gauge | done |
+| `wsrv_ipc_application_connected` | gauge | done (the release after 1.1.1, ADR-0044), `wsrvd` only, experimental: 1 from the moment an application's HELLO is accepted until its link ends, else 0. Alert on `== 0` for longer than your worker's restart takes (a crashed or stuck PHP worker is otherwise invisible to every probe) |
 | `wsrv_buffered_bytes` | gauge | done: bytes the connections hold in partial inbound messages and outbound queues (section 1.2.3, ADR-0040) |
 | `wsrv_connections_total{result}` | counter | done: `accepted`, `rejected_global_cap` (also a loop too overloaded to take a client), `rejected_ip_connections`, `rejected_ip_rate`, `rejected_ip_table`, `rejected_buffer_budget`, `handshake_failed` |
 | `wsrv_messages_total{direction,type}` | counter | done: `in`/`out` x `text`/`binary` (a streamed message counts when it starts) |
@@ -219,10 +220,10 @@ Off unless configured: embedded/`wsrvd` keys `admin_port` (setting it switches t
 |---|---|
 | `GET /metrics` | `200`, the Prometheus text of section 3 |
 | `GET /healthz` | `200 ok` while loop 0 answers (liveness; a stalled loop 0 stalls this too, which is the signal) |
-| `GET /readyz` | `200 ready` while the server accepts; `503 not ready` once a shutdown has begun (take the instance out of the load balancer before the grace period ends) |
+| `GET /readyz` | `200 ready` while the server accepts; `503 not ready` once a shutdown has begun (take the instance out of the load balancer before the grace period ends). With `ready_requires_application = true` (`wsrvd`, default `false`) it is also `503` while no application is connected, so a daemon whose PHP worker is gone leaves the load balancer; `/healthz` never depends on it (restarting the daemon would not bring the worker back) |
 | any other target | `404` (exact match: no query string, no case folding); other methods `405`, a malformed request `400` |
 
-Bounds (ADR-0023, SECURITY_DESIGN T21): the admin listener runs on loop 0 (no extra thread); at most 8 clients at once (more are closed at once), a request head of at most 2 KiB, 5 s to send it, one request per connection, one non-blocking send for the answer (a client that cannot take the whole page in one call is dropped, so a page is never silently truncated). Prometheus example: `scrape_configs: [{job_name: wsrv, static_configs: [{targets: ["127.0.0.1:9100"]}]}]`.
+Bounds (ADR-0023, SECURITY_DESIGN T21): the admin listener runs on loop 0 (no extra thread); at most 8 clients at once (when all 8 are taken, the oldest is closed to make room for the newcomer, so clients that send nothing cannot keep `/healthz` out; ADR-0044), a request head of at most 2 KiB, 5 s to send it, one request per connection, one non-blocking send for the answer (a client that cannot take the whole page in one call is dropped, so a page is never silently truncated). Prometheus example: `scrape_configs: [{job_name: wsrv, static_configs: [{targets: ["127.0.0.1:9100"]}]}]`.
 
 **A token for `/metrics` (optional, from 1.1; ADR-0041).** `wsrvd --admin-port=9100 --admin-token-file=/run/secrets/wsrv_admin` (or `WSRVD_ADMIN_TOKEN_FILE`) makes `GET /metrics` answer `401` unless the request has `Authorization: Bearer <token>`. The file follows the rules of the other two token files (a regular file owned by the service user, mode 0600, one trailing newline ignored), the token must be one `wsrvd --generate-token=FILE` made, and it must **differ from the publish and IPC tokens** (a monitoring system that holds it must not be able to publish into rooms or speak as the application's worker). The key needs `admin_port`. There is no `admin_token` key or flag, and no C ABI setting: an embedding application gives the token to `EmbeddedConfig::set_admin_token()` or `ServerBuilder::admin(ip, port, token)`.
 
@@ -254,7 +255,7 @@ Content-Length: <n>
 | `429` | there were subscribers and every delivery was refused: the loops' queues are full, retry later |
 | `503` | the server is shutting down, or out of memory |
 
-No JSON: the body is the message, so you send what you already built. Bounds: head at most 4 KiB, 5 s for head and body together, at most 16 clients at once, one request per connection. **Plain HTTP:** on a non-loopback `publish_host` the daemon logs a warning, because the token travels in clear text. In containers put `wsrvd` and the application on an internal network and use `expose:`, not `ports:` (see `examples/docker`). Counters: `wsrv_publish_http_total{status}` on the admin page. `curl`:
+No JSON: the body is the message, so you send what you already built. Bounds: head at most 4 KiB, 5 s for head and body together, at most 16 clients at once (when all 16 are taken, the oldest client that has not finished its head is closed to make room; a client that passed the token check is never closed for a newcomer, ADR-0044), one request per connection. **Plain HTTP:** on a non-loopback `publish_host` the daemon logs a warning, because the token travels in clear text. In containers put `wsrvd` and the application on an internal network and use `expose:`, not `ports:` (see `examples/docker`). Counters: `wsrv_publish_http_total{status}` on the admin page. `curl`:
 `curl -sS -X POST "http://127.0.0.1:9200/publish?topic=room.7" -H "Authorization: Bearer $(cat token)" --data-binary 'hello'`.
 
 ### 3.2 Pub/sub broker (C++ API)
