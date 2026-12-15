@@ -13,7 +13,7 @@ Part of the [independent audit](COMPREHENSIVE_AUDIT.md), 2026-12-15. Base: `deve
 | **D1** `wsrv_load` switches the per-address limits off | the documented benchmark command failed on every client since M10 | `tests/bench/load.cpp` | none (a test tool) |
 | Documentation | ADR-0044 (Proposed), the six audit documents, lesson 59, and updates to OPERATIONS, DEPLOYMENT, UPGRADING, CHANGELOG, LARAVEL_ECHO, SECURITY_DESIGN (T26, T27), EVIDENCE, PERFORMANCE | `docs/` | none |
 
-Commits (oldest first): `27346d1` F2, `f02171f` F1, `cce9c46` G1, `9c6d28c` documents, `00c3425` a gateway-to-broadcaster test, `404f079` D1 and the benchmark reproduction, `84d4b82` changelog, `16e4d68` this report's first version, and the commit that reworks F1 after review (F1b). 45 files, about 1,100 lines added before this report, about 600 of them documentation.
+Commits (oldest first): `27346d1` F2, `f02171f` F1, `cce9c46` G1, `9c6d28c` documents, `00c3425` a gateway-to-broadcaster test, `404f079` D1 and the benchmark reproduction, `84d4b82` changelog, `16e4d68` this report's first version, `2a05e00` the F1b rework, and a last commit for the final counts. 52 files, about 1,400 lines added, about 700 of them documentation.
 
 **Compatibility checked:** the C ABI (`include/wsrv/wsrv.h`) and its symbol check were not touched and `check_c_api` passes in the suite; IPC 0.3 frames and fields are unchanged; PHP changes are additive (optional parameters, new `GatewayConfig` methods). The behaviour changes are the two stated in ADR-0044 and in UPGRADING.
 
