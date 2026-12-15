@@ -78,6 +78,17 @@ Against [PERFORMANCE](../PERFORMANCE.md): the fan-out numbers reproduce (publish
 
 **What the numbers say about the product:** the connection layer is not where a real application will run out first. The cross-product benchmark's PHP worker answers a no-op handler at about 100,000 to 190,000 messages per second ([BENCHMARKS](../BENCHMARKS.md)); a handler that takes 1 ms per message caps one worker at 1,000 per second whatever the loops do, and a daemon accepts exactly one application (LIMITATIONS section 2). That is arithmetic about the design, not a measurement; no handler with real work was benchmarked.
 
+## 2b. After the owner's go-ahead (2026-12-15)
+
+The owner answered the questions of section 4 with "yes go ahead" and asked for more development and for a standard, industry-level logger for the Docker image where other servers do it and it is common. What followed:
+
+| Step | Result |
+|---|---|
+| Branch pushed, **PR #139** into `develop`; ADR-0044 accepted | open; CI found one real clang-tidy finding on the audit changes (`validate_limits`, cognitive complexity 16 against a limit of 15) |
+| **The local tidy run had been a false green.** The dev image sets `CMAKE_CXX_COMPILER_LAUNCHER=ccache`, the `tidy` presets did not override it, and a ccache-wrapped tidy build skips the check. `clang-tidy` run directly on every source then showed about a dozen findings in my changes (function size, a connection-counter initialiser, raw string literals, a five-parameter function) that CI would have raised one after another. All are fixed by splitting functions (`set_application_key`, `announce_ipc`, `extend_admin_pages`, `make_admin_sources`, `build_server`), and the presets now set the launcher empty | A fresh un-cached build of the `tidy` preset passes (324 steps, no finding) and the tool run directly passes on all 90 sources. **Every earlier "clang-tidy clean" in this report that came from a local run of the preset should be read as unverified; this is the verified result** |
+| **Logging for containers (PR #140, stacked on #139; ADR-0037 amendment A1, lesson 60).** What other servers commonly do, and so what was taken: `log_format = json` (one JSON object per line, the fields of the key=value line under the same names), `log_stream = stdout`; rotation left to the platform. Not taken: a log file with rotation, syslog or OTLP exporters, a trace id | Defaults unchanged. Formatter: 20,000 random hostile records, each read back by a strict JSON reader; a running daemon's 8 stdout lines all parsed by Python's `json`; stderr empty. The example compose files set Docker's `max-size` and `max-file` (the default driver never rotates; both validated with `docker compose config`); the Kubernetes manifest sets `WSRVD_LOG_FORMAT: "json"`. Suite 1,664 pass; TSan 1,663 |
+| **More development (branch `feat/audit-followups`):** `wsrv_close_code_total{code}` (roadmap P1.2), `docs/DELIVERY.md` (P1.5), a manual `fuzz-long` workflow (P1.4) | see below |
+
 ## 3. Remaining risks
 
 1. **Not verified by this audit:** TLS (OpenSSL configuration, certificate reload), Autobahn conformance, the C ABI's ownership rules, and the line-by-line correctness of `connection.cpp`, `session.cpp`, the frame parser and the message assembler (they are covered by the sanitiser, TSan and fuzz runs, not reviewed).

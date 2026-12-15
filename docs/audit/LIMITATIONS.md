@@ -6,6 +6,8 @@ Part of the [independent audit](COMPREHENSIVE_AUDIT.md), 2026-12-15. Every row w
 
 ## 1. Delivery semantics (read this before you design on wsrv)
 
+The promises, the non-promises and the patterns that work are now one page for developers: [DELIVERY.md](../DELIVERY.md). The table below is the audit's evidence for it.
+
 | What you might assume | What is true | Evidence | Contain it by |
 |---|---|---|---|
 | A message sent to a room reaches every member | It reaches every member **connected and able to take it at that moment**, at most once. A member whose outbound queue is full is closed with 1008 (default) or loses the message (`DropMessage`); a broker delivery whose loop's task queue is full is *refused* and counted (`wsrv_broker_deliveries_total{result="refused"}`) | `Broker::publish` returns `accepted` and `refused`; `slow_consumer` policy ([OPERATIONS](../OPERATIONS.md) section 1.2) | Read the publish answer (`accepted`/`refused`); keep payloads small; alert on the refused counter |

@@ -19,6 +19,7 @@ Reading order for newcomers: **PROJECT_PLAN → REQUIREMENTS → ARCHITECTURE �
 | [LARAVEL.md](LARAVEL.md) | Rooms and publishing from a Laravel app (ticket auth, Artisan worker, queued publish) |
 | [LARAVEL_ECHO.md](LARAVEL_ECHO.md) | Laravel Echo and `broadcast()` on wsrv (the `wsrv` driver and `php artisan wsrv:echo`; wsrv 1.1, ADR-0042) |
 | [UPGRADING.md](UPGRADING.md) | What to do when moving from one release to the next (1.0 to 1.1: the publish token rule; 1.1.0 to 1.1.1: upgrade soon, nothing to change) |
+| [DELIVERY.md](DELIVERY.md) | What wsrv promises about delivery and what it does not (at most once, no history, no cross-publisher order), and the patterns that work on it |
 | [OPERATIONS.md](OPERATIONS.md) | Config, logging, metrics, lifecycle, hardening |
 | [BENCHMARKS.md](BENCHMARKS.md) | wsrv against Workerman, Swoole and Reverb: numbers, noise, limits, how to rerun |
 | [brand/](brand/README.md) | The logo, its colours, clear space and minimum sizes; masters, favicons and web icons |

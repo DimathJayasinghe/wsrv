@@ -254,4 +254,33 @@ TEST(MetricsText, TheTextIsBoundedAndEveryLineIsACommentOrASample) {
     }
 }
 
+TEST(MetricsText, TheCloseCodesAreOneSeriesEachInAClosedSet) {  // roadmap P1.2
+    const std::string text =
+        wsrv::render_prometheus(wsrv::MetricsSnapshot{}, wsrv::MetricsGauges{});
+    for (const char* code : {"1000",
+                             "1001",
+                             "1002",
+                             "1003",
+                             "1005",
+                             "1006",
+                             "1007",
+                             "1008",
+                             "1009",
+                             "1010",
+                             "1011",
+                             "1012",
+                             "1013",
+                             "1014",
+                             "1015",
+                             "application",
+                             "other"}) {
+        EXPECT_NE(text.find(std::string{"wsrv_close_code_total{code=\""} + code + "\"} 0\n"),
+                  std::string::npos)
+            << code;
+    }
+    EXPECT_EQ(text.find("# TYPE wsrv_close_code_total counter"),
+              text.rfind("# TYPE wsrv_close_code_total counter"))
+        << "declared once";
+}
+
 }  // namespace
