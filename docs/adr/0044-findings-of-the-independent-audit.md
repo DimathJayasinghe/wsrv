@@ -1,8 +1,8 @@
 # ADR-0044: Changes from the independent audit (full ports make room, socket ids carry a tag and connection numbers do not repeat, the application link is visible)
 
-- Status: **Proposed** (2026-12-15). Drafted by the maintainer assistant during the independent audit ([docs/audit/COMPREHENSIVE_AUDIT.md](../audit/COMPREHENSIVE_AUDIT.md)); the project owner moves it to Accepted. The code is on the branch `audit/independent-audit` and changes no public interface: the C ABI, IPC 0.3 and the PHP API are untouched, and the settings it adds are off by default or optional (`ready_requires_application`, `first_connection_id`).
+- Status: **Accepted** (2026-12-15, by the project owner: "yes go ahead", in reply to the audit report). Drafted by the maintainer assistant during the independent audit ([docs/audit/COMPREHENSIVE_AUDIT.md](../audit/COMPREHENSIVE_AUDIT.md)). The code is on the branch `audit/independent-audit` and changes no public interface: the C ABI, IPC 0.3 and the PHP API are untouched, and the settings it adds are off by default or optional (`ready_requires_application`, `first_connection_id`).
 - Date: 2026-12-15
-- Deciders: maintainer assistant; owner to accept
+- Deciders: maintainer assistant; accepted by the project owner
 
 ## Context
 

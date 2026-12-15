@@ -11,7 +11,7 @@ Part of the [independent audit](COMPREHENSIVE_AUDIT.md), 2026-12-15. Base: `deve
 | **F1b** connection numbers no longer restart at 1 with every daemon run: the embedded server (`wsrvd`, the PHP embedded server) starts each run at a random point in [1, 2^40]; new key `first_connection_id` | **a flaw in my first F1 fix, found in review:** a 12-bit salt would have made replaying an old, never-expiring signature easy (2^-12 per attempt) for any number a user once held, which reaches private channels | `src/server/config.*`, `server.cpp`, `src/capi/embedded_config.*`, `embedded_server.cpp` | `conn=` in logs and the id an application sees are large numbers (up to 13 digits); `ServerConfig::first_connection_id` defaults to 1, so library users and tests are unchanged; nothing in the C ABI, IPC or PHP API changes |
 | **G1** `AdminExtension` hook; `wsrv_ipc_application_connected` gauge; `ready_requires_application` (default `false`, needs `admin_port`) | a dead worker was invisible to every probe | `src/server/admin_http.hpp`, `server.*`, `server_builder.*`, `src/capi/embedded_server.*`, `apps/wsrvd/{config,ipc_server,main,startup}.*` | one new metric, one new daemon key, one new C++ builder method; **no** change to `wsrv.h`, IPC 0.3 or the PHP API |
 | **D1** `wsrv_load` switches the per-address limits off | the documented benchmark command failed on every client since M10 | `tests/bench/load.cpp` | none (a test tool) |
-| Documentation | ADR-0044 (Proposed), the six audit documents, lesson 59, and updates to OPERATIONS, DEPLOYMENT, UPGRADING, CHANGELOG, LARAVEL_ECHO, SECURITY_DESIGN (T26, T27), EVIDENCE, PERFORMANCE | `docs/` | none |
+| Documentation | ADR-0044 (accepted by the owner on 2026-12-15), the six audit documents, lesson 59, and updates to OPERATIONS, DEPLOYMENT, UPGRADING, CHANGELOG, LARAVEL_ECHO, SECURITY_DESIGN (T26, T27), EVIDENCE, PERFORMANCE | `docs/` | none |
 
 Commits (oldest first): `27346d1` F2, `f02171f` F1, `cce9c46` G1, `9c6d28c` documents, `00c3425` a gateway-to-broadcaster test, `404f079` D1 and the benchmark reproduction, `84d4b82` changelog, `16e4d68` this report's first version, `2a05e00` the F1b rework, and a last commit for the final counts. 52 files, about 1,400 lines added, about 700 of them documentation.
 
@@ -90,7 +90,7 @@ Against [PERFORMANCE](../PERFORMANCE.md): the fan-out numbers reproduce (publish
 
 ## 4. What the owner has to decide
 
-1. **Accept, change or reject ADR-0044** (it is Proposed), and the three changes with it.
+1. ~~Accept, change or reject ADR-0044~~ **Done:** accepted by the owner on 2026-12-15 ("yes go ahead"), with the four changes in it.
 2. **Merge `audit/independent-audit` into `develop`**, and when to release it. The branch is local; the workflow is PRs into `develop` ([CONTRIBUTING](../../CONTRIBUTING.md)), so a PR is the next step, which was not taken without the owner. The full suite runs in about 40 seconds locally (1,635 tests, build excluded); CI minutes are finite.
 3. **Whether `docs/audit/` is published as is.** `SECURITY_FINDINGS.md` describes two issues that are fixed on the branch; do not publish it on a branch that lacks the fixes. `INDUSTRY_RESEARCH.md` is an analysis of other products and is deliberately not linked from the README, the quickstart or the Docker Hub overview, in line with the rule not to promote other libraries; whether to keep it in the repository at all is the owner's call.
 4. **Which roadmap items to start**, if any, and the version number of the release that carries this.

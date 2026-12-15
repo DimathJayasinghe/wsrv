@@ -10,12 +10,12 @@ Evidence of demand is stated for each item as one of: *measured* (this audit or 
 
 | Item | Problem | State |
 |---|---|---|
-| **F2** a full admin or publish port drops its oldest silent client | idle connections starved publishers and `/healthz` probes (48 of 48 publishes failed in a repro) | fixed, tested, ADR-0044 (Proposed) |
+| **F2** a full admin or publish port drops its oldest silent client | idle connections starved publishers and `/healthz` probes (48 of 48 publishes failed in a repro) | fixed, tested, ADR-0044 (Accepted) |
 | **F1** `toOthers()` honours only a tagged socket id | any user could hide broadcasts from another user | fixed, tested, ADR-0044; upgrade the worker before Laravel |
 | **F1b** connection numbers do not repeat across daemon runs (found in review of the F1 fix) | a short salt plus numbers that restart at 1 would have made old signatures replayable | random start per run, `first_connection_id` pins it; ADR-0044 item 3 |
 | **G1** the application link is visible | a crashed worker left a daemon every probe called healthy | `wsrv_ipc_application_connected`, `ready_requires_application`; tested end to end with a real daemon and a real PHP client |
 
-Accepting these means: moving ADR-0044 to Accepted, merging `audit/independent-audit` into `develop`, and choosing a version (they add a metric and a setting and change no interface, so a patch or minor release is the owner's call). Nothing was pushed, tagged or released by the audit.
+ADR-0044 is Accepted (the owner said yes on 2026-12-15). What remains: merging `audit/independent-audit` into `develop`, and choosing a version (they add a metric and a setting and change no interface, so a patch or minor release is the owner's call). Nothing was pushed, tagged or released by the audit.
 
 ## P1: raises trust and operability, modest cost
 
