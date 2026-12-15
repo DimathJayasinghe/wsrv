@@ -74,8 +74,8 @@ Each line is something that was read or run and held. "Read" means source readin
 ## What was not covered
 
 - **No external or exhaustive review.** The reviewer read, in full, the HTTP parser, the handshake rules, the Host, publish, admin and proxy-address code, the broker, the IPC server, the token files, the Pusher gateway, the signature code, the Laravel broadcaster and the installer; and in part the zlib codec, the session and connection code. About a fifth of the 22,000 lines of `src/` and `apps/` was read line by line. The remaining modules (`connection.cpp`, `session.cpp`, `message_assembler.cpp`, `frame_parser.cpp`, `tls/`, `capi/`) were exercised by the sanitiser, TSan and fuzz runs below but **not** reviewed line by line.
-- **TLS.** Not re-tested: the project's `testssl.sh` run (A+) was not repeated (it downloads a third-party tool, which this audit did not start without being asked). OpenSSL itself is out of scope.
-- **Autobahn.** Not re-run (it pulls a Docker image). The 517-case result in [EVIDENCE](../EVIDENCE.md) is the maintainer's.
+- **TLS.** The project's `testssl.sh` run was repeated on 2026-12-15 after the owner's go-ahead, with the tool pinned to the commit the project used (`6f0afec`; its 26,000 lines were not read, the pin is the control): overall grade A+, score 96, TLS 1.2 and 1.3 only, forward-secret AEAD suites, no vulnerability reported. OpenSSL itself is out of scope.
+- **Autobahn.** Re-run on 2026-12-15 after the owner's go-ahead, plain and over `wss://`, against the code of the audit changes: 1,021 OK, the same seven documented NON-STRICT cases, 6 INFORMATIONAL, 0 FAILED, both times (identical to the maintainer's record in [EVIDENCE](../EVIDENCE.md)).
 - **The C ABI** (`wsrv.h`, `capi/`) ownership rules were not audited beyond the existing C host test.
 - **Active network testing** was limited to a local daemon; nothing was run against any external system.
 - **Fuzzing** was 180 seconds per target on the 14 existing targets; the results are in [IMPLEMENTATION_REPORT](IMPLEMENTATION_REPORT.md).
