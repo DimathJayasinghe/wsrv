@@ -101,7 +101,8 @@
       "inherits": "clang",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Debug",
-        "WSRV_CLANG_TIDY": "ON"
+        "WSRV_CLANG_TIDY": "ON",
+        "CMAKE_CXX_COMPILER_LAUNCHER": ""
       }
     },
     {
@@ -111,7 +112,8 @@
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Debug",
         "WSRV_CLANG_TIDY": "ON",
-        "WSRV_CLANG_TIDY_TESTS": "ON"
+        "WSRV_CLANG_TIDY_TESTS": "ON",
+        "CMAKE_CXX_COMPILER_LAUNCHER": ""
       }
     },
     {

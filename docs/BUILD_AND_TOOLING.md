@@ -64,7 +64,7 @@ tools/            scripts (lint, include-graph check, banned-function scan)
 | `msan` | Clang + MSAN |
 | `fuzz` | Clang, libFuzzer, ASAN+UBSAN |
 | `coverage` | gcov/llvm-cov |
-| `tidy` | Run clang-tidy during build |
+| `tidy` | Run clang-tidy during build (always without a compiler launcher: the dev image sets `CMAKE_CXX_COMPILER_LAUNCHER=ccache`, and a ccache-wrapped tidy run silently skips the check, which once reported clean what CI then failed; the preset now sets the launcher empty, as CI does) |
 | `bench` | Release + benchmarks |
 
 Usage: `cmake --preset dev && cmake --build --preset dev && ctest --preset dev`.
