@@ -132,6 +132,7 @@ Caching: ccache + CMake build dir keyed by compiler/preset. CI images pinned by 
 3. Core library (`wsrv_base`…`wsrv_protocol`) has **zero** third-party dependencies.
 4. Optional deps isolated in their own targets (`wsrv_tls`, `wsrv_deflate`) behind interfaces.
 5. Monthly dependency review; security advisories trigger patch within 7 days.
+6. What the repository pins (every GitHub Action by commit SHA, the base images of the Dockerfiles) is kept current by Dependabot (`.github/dependabot.yml`): one grouped pull request a month for the Actions and one for the images, each of which runs the whole CI before anyone merges it. The pins stay SHA and tag pins; only the version moves, in a reviewed pull request.
 
 ## 8. Versioning & releases
 

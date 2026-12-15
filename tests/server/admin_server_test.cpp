@@ -130,7 +130,10 @@ TEST(AdminServer, TheAdminPortDoesNotSpeakWebSocketAndTheWebSocketPortDoesNotSer
                                     "GET /metrics HTTP/1.1\r\nUpgrade: websocket\r\n"
                                     "Connection: Upgrade\r\n\r\n");
     EXPECT_EQ(upgrade.rfind("HTTP/1.1 200 OK\r\n", 0), 0U) << "plain page, no 101";
-    EXPECT_EQ(upgrade.find("101"), std::string::npos);
+    // Not find("101"): the metrics page is part of this answer and its series (the close code 1011,
+    // the byte counts) may contain those digits. What an upgrade would add is these two.
+    EXPECT_EQ(upgrade.find("Switching Protocols"), std::string::npos);
+    EXPECT_EQ(upgrade.find("Sec-WebSocket-Accept"), std::string::npos);
     Raw other{running.port()};
     other.send("GET /metrics HTTP/1.1\r\nHost: x\r\n\r\n");
     bool closed = false;

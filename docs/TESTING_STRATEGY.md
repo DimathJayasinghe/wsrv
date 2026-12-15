@@ -50,6 +50,7 @@ Goal: make protocol bugs and memory-safety bugs structurally hard to ship. Proto
 Targets (`tests/fuzz/`): `http_request`, `frame_parser`, `protocol_session`(structure-aware: sequences of frames with random flags/lengths/fragmentation), `utf8`, `base64`, `deflate_session`, `config_parser`.
 
 - Built with `-fsanitize=fuzzer,address,undefined`; invariants asserted inside harness (e.g. consumed ≤ input, output bounded by limits, no event after Closed).
+- CI runs each target for 5 seconds per change (a smoke test). Before a release, or after a change to a parser, run the manual `fuzz-long` workflow (`.github/workflows/fuzz-long.yml`): every target for as many seconds as you give it, new inputs to a scratch directory (never the committed corpus), any crash kept as an artifact.
 - Dictionaries for HTTP tokens and WS opcodes; seed corpus from Autobahn traffic captures and golden scripts.
 - CI: 60 s per target per PR; nightly 1 h each with corpus minimisation and persistent corpus artifact. Crash ⇒ CI fails, repro attached.
 - Optional: OSS-Fuzz onboarding after 1.0.

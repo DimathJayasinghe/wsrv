@@ -117,6 +117,50 @@ TEST(ServerMetrics, AProtocolViolationIsCountedAsAProtocolErrorClose) {
     EXPECT_TRUE(eventually([&] { return value(running, Metric::CloseProtocolError) == 1; }));
 }
 
+// Audit roadmap P1.2: "why did my user disconnect" asks for the code, not only its class. The code
+// is a closed set (the RFC 6455 codes and one bucket for the application range), so peer data still
+// cannot create a series.
+TEST(ServerMetrics, EveryCloseIsAlsoCountedByItsExactCode) {
+    EchoFactory factory;
+    RunningServer running{base(factory)};
+    {
+        TcpClient client{running.port()};
+        ASSERT_TRUE(client.upgrade());
+        ASSERT_TRUE(client.send_frame(Opcode::Close, std::string("\x03\xE8", 2)));  // 1000
+        ASSERT_TRUE(client.read_frame().has_value());
+    }
+    {
+        TcpClient client{running.port()};
+        ASSERT_TRUE(client.upgrade());
+    }  // no Close frame: 1006, never sent on the wire
+    {
+        TcpClient client{running.port()};
+        ASSERT_TRUE(client.upgrade());
+        ASSERT_TRUE(
+            client.send(std::string("\xF0\x00", 2)));  // RSV bits without an extension: 1002
+        ASSERT_TRUE(client.read_frame().has_value());
+    }
+    {
+        TcpClient client{running.port()};
+        ASSERT_TRUE(client.upgrade());
+        ASSERT_TRUE(client.send_frame(Opcode::Close,
+                                      std::string("\x0F\xA1", 2)));  // 4001: the application's own
+        ASSERT_TRUE(client.read_frame().has_value());
+    }
+    EXPECT_TRUE(eventually([&] {
+        return value(running, Metric::CloseCode1000) == 1 &&
+               value(running, Metric::CloseCode1006) == 1 &&
+               value(running, Metric::CloseCode1002) == 1 &&
+               value(running, Metric::CloseCodeApplication) == 1;
+    }));
+    EXPECT_EQ(value(running, Metric::CloseCode1001), 0U);
+    EXPECT_EQ(value(running, Metric::CloseCodeOther), 0U);
+    // The class counters still add up to the same four closes.
+    EXPECT_EQ(value(running, Metric::CloseNormal) + value(running, Metric::CloseAbnormal) +
+                  value(running, Metric::CloseProtocolError) + value(running, Metric::CloseOther),
+              4U);
+}
+
 TEST(ServerMetrics, EveryKindOfRefusalHasItsOwnCounter) {
     EchoFactory factory;
     wsrv::ServerBuilder builder = base(factory);

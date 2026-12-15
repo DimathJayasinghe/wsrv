@@ -37,6 +37,15 @@ constexpr MetricInfo close_series(std::string_view close_class) {
             "",
             ""};
 }
+constexpr MetricInfo close_code_series(std::string_view code) {
+    return {"wsrv_close_code_total",
+            "Closed connections by the exact close code (1005, 1006 and 1015 mean no Close frame).",
+            false,
+            "code",
+            code,
+            "",
+            ""};
+}
 constexpr MetricInfo publish_http_series(std::string_view status) {
     return {"wsrv_publish_http_total",
             "Answers of the HTTP publish endpoint, by status.",
@@ -86,6 +95,23 @@ constexpr std::array<MetricInfo, kMetricCount> kInfo{{
     close_series("policy"),
     close_series("abnormal"),
     close_series("other"),
+    close_code_series("1000"),
+    close_code_series("1001"),
+    close_code_series("1002"),
+    close_code_series("1003"),
+    close_code_series("1005"),
+    close_code_series("1006"),
+    close_code_series("1007"),
+    close_code_series("1008"),
+    close_code_series("1009"),
+    close_code_series("1010"),
+    close_code_series("1011"),
+    close_code_series("1012"),
+    close_code_series("1013"),
+    close_code_series("1014"),
+    close_code_series("1015"),
+    close_code_series("application"),
+    close_code_series("other"),
     MetricInfo{"wsrv_slow_consumer_drops_total",
                "Connections dropped because the peer did not read what was queued for it.",
                false,
