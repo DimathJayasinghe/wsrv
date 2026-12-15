@@ -9,11 +9,13 @@ Known gaps are listed in [docs/RELEASE.md](docs/RELEASE.md). `0.1.0-rc.1` and `0
 ### Security
 - **A full publish or admin port no longer lets silent clients starve it** (ADR-0044, audit finding F2). Both listeners served a fixed number of clients (16 and 8) and closed the newcomer when full, so that many connections that send nothing (no credential is needed to do that) kept every real publisher and every `/healthz` probe out for as long as they reconnected: in a local repro 48 of 48 authenticated publishes failed, and a liveness probe that fails restarts a healthy server. A full port now closes its oldest client that has not finished its head to make room; a publisher past the token check is never closed for a newcomer. Reachable only where the port is: both listen on loopback by default.
 - **`toOthers()` honours only a socket id the gateway made** (ADR-0044, audit finding F1). The `X-Socket-ID` header is written by the browser and the connection number in it is a small counter, so any signed-in user could hide the broadcasts they cause from another user by naming that user's connection. The second number of the socket id now carries a 12-bit salt and a 21-bit HMAC tag made with the app secret, and the broadcaster ignores an id whose tag is wrong. Upgrade the worker before Laravel ([docs/UPGRADING.md](docs/UPGRADING.md)).
+- **Connection numbers no longer restart at 1 with every daemon** (ADR-0044 item 3, found while reviewing the fix above). A Pusher signature is bound to a socket id and never expires, so a number that a new run hands out again could let someone who once held it, and signatures for it, back into a private channel. The embedded server (`wsrvd`, the PHP embedded server) now starts each run's numbering at a random point in [1, 2^40]; `first_connection_id` pins it. `conn=` in the logs and the connection id an application sees are therefore large numbers (up to 13 digits).
 
 ### Fixed
 - `wsrv_load` (the benchmark of docs/PERFORMANCE.md) failed on every client with the default per-address limits, so the documented command could not be reproduced; the limits are now off in the tool, as they already were in `wsrv_fanout` (audit finding D1). The tables in PERFORMANCE.md were reproduced on 2026-12-15.
 
 ### Added
+- `first_connection_id` (daemon and embedded key; `ServerConfig::first_connection_id` in C++, default 1 there): the number of the first connection. Leave it unset in production.
 - **The application link is visible** (ADR-0044, audit finding G1): the gauge `wsrv_ipc_application_connected` on `/metrics`, and `ready_requires_application` (default `false`, needs `admin_port`) to make `/readyz` answer 503 while no application is connected.
 
 ## [1.1.1] - 2026-11-30

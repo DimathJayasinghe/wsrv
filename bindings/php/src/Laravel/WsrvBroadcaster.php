@@ -121,7 +121,7 @@ final class WsrvBroadcaster extends Broadcaster
         unset($payload['socket']);
         // The sender's own socket is left out (toOthers()). The id comes from a header the browser writes, so
         // it counts only if it carries the tag the gateway put in it (SocketId, audit finding F1): anything
-        // else, a forged id, one from a gateway older than 1.1.2 or a mistake, leaves nobody out and the event
+        // else, a forged id, one from a gateway that predates ADR-0044 or a mistake, leaves nobody out and the event
         // is delivered to everyone, which is the safe way to be wrong.
         $except = is_string($socket) ? ($this->config->connectionOfSocketId($socket) ?? 0) : 0;
 

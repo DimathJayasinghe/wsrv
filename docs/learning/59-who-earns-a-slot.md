@@ -40,7 +40,9 @@ tag = 21 bits of the first four bytes of HMAC-SHA256(app secret, "wsrv-socket-id
 
 At most 33 bits fit the ten digits that `pusher-js` accepts. The broadcaster recomputes the tag; a wrong one means "not ours" and the broadcast goes to everyone, which is the safe way to be wrong. A forger guesses a tag with probability 2^-21 per request and never learns whether it worked.
 
-Look at what the design gives up, because a security change that hides its price is half a change. The old random half was about 30 bits and the new salt is 12, so two connections that get the same number after a daemon restart share a socket id with probability 2^-12 instead of 2^-30. That matters only for someone holding an old signature (which never expires) who also gets the same connection number, which they cannot choose. The ADR names this trade, and so does LIMITATIONS.
+Now look at what the first version of this fix gave up, because the review found it and a security change that hides its price is half a change. The old random half was about 30 bits and the new salt is 12. Signatures never expire and Laravel signs any id of the right shape, so a user who collected signatures for the numbers they had held, and later lost access, would need only a new connection with one of those numbers and the same 12-bit salt: 2^-12 per attempt, to get back into a private channel. The fix for an integrity bug had opened a confidentiality one. A salt cannot be both short enough to leave room for a tag and long enough to stop a replay; 33 bits are all that ten digits hold.
+
+The remedy is to stop the *number* repeating: the daemon used to count from 1 at every start, so number 57 meant a different connection in every run. The embedded server now starts each run's count at a random point in [1, 2^40] (`first_connection_id` pins it, for tests). A number a user collected a signature for is almost never handed out again, and the salt only has to tell apart two connections of one run. The lesson: when two defences compete for the same bits, look for the invariant that makes one of them unnecessary.
 
 A compatibility rule falls out of the design: an old gateway makes ids a new broadcaster does not honour. Upgrade the worker first, Laravel second; the opposite order only loses `toOthers()` for a while. When a change has an order, the upgrade guide must say it.
 
@@ -63,5 +65,5 @@ The mechanism is worth reading because it keeps modules clean. The server does n
 ## Exercises
 1. The admin port can be held by 8 idle connections. Before the fix, how many connections per second does an attacker need to keep it held? After? (Hint: the deadline is 5 seconds, and the fix lets any newcomer in.)
 2. Write the test that would show an attacker winning one request anyway (open `max_connections` clients inside one loop iteration). Should it be a test, or a sentence in the ADR?
-3. The salt is 12 bits. What would 8 or 16 change, and who pays? Re-balance the 33 bits and justify it in two sentences.
+3. The salt is 12 bits and the tag 21. With the numbers no longer repeating, what would 16 and 17 change, and who pays? Re-balance the 33 bits and justify it in two sentences.
 4. Why does the hook take `std::function` and not a pointer to the IPC server? (Hint: which module may include which.)

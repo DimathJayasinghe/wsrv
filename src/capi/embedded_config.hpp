@@ -191,6 +191,12 @@ public:
     /// The publish endpoint (ADR-0028): on only once publish_port was given, and then it needs the
     /// broker and a token. The token is deliberately NOT a key: it cannot come from a config file,
     /// a command line or the C ABI's string settings, only from set_publish_token().
+    /// True when the operator gave `first_connection_id`; otherwise the embedded server starts the
+    /// connection numbers at a random point (ADR-0044) so that a number is not handed out again by
+    /// the next run.
+    [[nodiscard]] bool first_connection_id_set() const noexcept {
+        return first_connection_id_set_;
+    }
     [[nodiscard]] bool publish_requested() const noexcept {
         return publish_port_.has_value();
     }
@@ -238,6 +244,7 @@ private:
     [[nodiscard]] Result<void> set_max_fragments(std::string_view value);
     [[nodiscard]] Result<void> set_max_data_frames_per_second(std::string_view value);
     [[nodiscard]] Result<void> set_max_connections(std::string_view value);
+    [[nodiscard]] Result<void> set_first_connection_id(std::string_view value);
     [[nodiscard]] Result<void> set_admin_host(std::string_view value);
     [[nodiscard]] Result<void> set_admin_port(std::string_view value);
     [[nodiscard]] Result<void> set_max_connections_per_ip(std::string_view value);
@@ -289,6 +296,8 @@ private:
     std::optional<std::uint16_t> admin_port_;    // set = the admin listener is on
     std::optional<std::uint16_t> publish_port_;  // set = the publish listener is on
     std::uint16_t port_ = 0;
+    bool first_connection_id_set_ =
+        false;  ///< first_connection_id was given: the server must not pick a random one
     bool queue_events_set_ = false;  ///< event_queue_events was given: queue() must not derive it
     bool queue_bytes_set_ = false;   ///< event_queue_bytes was given: queue() must not derive it
     bool handshake_hook_ = false;

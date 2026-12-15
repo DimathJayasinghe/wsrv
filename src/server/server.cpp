@@ -25,7 +25,9 @@ Server::Server(Key /*unused*/, ServerConfig config, const ServerDeps& deps)
       admin_extension_{deps.admin_extension}, wrapper_{deps.transport_wrapper},
       sys_{deps.sys != nullptr ? *deps.sys : static_cast<ISyscalls&>(own_sys_)},
       clock_{deps.clock != nullptr ? *deps.clock : static_cast<const IClock&>(own_clock_)},
-      logger_{deps.logger != nullptr ? *deps.logger : static_cast<ILogger&>(own_logger_)} {}
+      logger_{deps.logger != nullptr ? *deps.logger : static_cast<ILogger&>(own_logger_)} {
+    last_id_ = config_.first_connection_id - 1;  // validate() keeps it in [1, 2^50]: no underflow
+}
 
 Server::~Server() = default;
 

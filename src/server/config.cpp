@@ -63,6 +63,9 @@ namespace {
     if (config.threads == 0 || config.threads > kMaxConfiguredThreads) {
         return std::unexpected{bad_config("threads out of range")};
     }
+    if (config.first_connection_id == 0 || config.first_connection_id > kMaxFirstConnectionId) {
+        return std::unexpected{bad_config("first_connection_id must be in [1, 2^50] (ADR-0044)")};
+    }
     if (config.max_connections_per_ip > kMaxConfiguredConnections) {
         return std::unexpected{bad_config("max_connections_per_ip out of range (ADR-0021)")};
     }

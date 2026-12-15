@@ -1,7 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 #include "capi/embedded_server.hpp"
 
+#include "net/system_random.hpp"
+
 #include <algorithm>
+#include <array>
+#include <cstddef>
+#include <cstdint>
 #include <exception>
 #include <new>
 #include <optional>
@@ -17,6 +22,34 @@
 #endif
 
 namespace wsrv {
+
+namespace {
+
+/// Where this run's connection numbers start (ADR-0044, audit finding F1): a random point in
+/// [1, 2^40], so a number that one run handed out (and a browser, a log line or a signature still
+/// remembers) is not handed out again by the next run. 2^40 keeps the number 13 digits at most and
+/// the chance that two runs with a million connections each overlap near 2 in 10^6. If the kernel's
+/// random source fails the numbers start at 1 and the operator is told: that is the old behaviour,
+/// not an outage.
+std::uint64_t random_first_connection_id(ILogger& logger) {
+    constexpr std::uint64_t kRange = std::uint64_t{1} << 40U;
+    SystemRandom random;
+    std::array<std::byte, 8> bytes{};
+    if (const Result<void> filled = random.fill(MutableByteView{bytes}); !filled) {
+        logger.log(
+            LogLevel::Warn,
+            "connection_numbers",
+            "server: no random source, connection numbers start at 1 and repeat after a restart");
+        return 1;
+    }
+    std::uint64_t value = 0;
+    for (const std::byte b : bytes) {
+        value = (value << 8U) | static_cast<std::uint64_t>(b);
+    }
+    return 1 + (value & (kRange - 1));
+}
+
+}  // namespace
 
 #if defined(WSRV_HAS_TLS)
 
@@ -300,6 +333,9 @@ void EmbeddedServer::io_thread_main(std::promise<Started>& ready) {
     try {
         ServerBuilder builder;
         config_.apply_to(builder);
+        if (!config_.first_connection_id_set()) {
+            builder.config().first_connection_id = random_first_connection_id(logger_);
+        }
         if (config_.publish_requested()) {
             builder.publish(config_.publish_host(), config_.publish_port(), publish_sources_);
         }

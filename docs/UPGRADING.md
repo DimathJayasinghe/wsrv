@@ -4,11 +4,12 @@ What to do when you move from one release to the next. The full list of changes 
 
 ## From 1.1.1 to the next release (the independent audit, ADR-0044)
 
-No setting is required and no protocol field or API moved. Three things to know:
+No setting is required and no protocol field or API moved. Four things to know:
 
 1. **Upgrade the worker before Laravel.** The gateway (`php artisan wsrv:echo`, or `Gateway::forWorker`) now puts a tag in the second number of every socket id it gives a browser, and the Laravel broadcaster (`broadcast(...)->toOthers()`) only honours an id that carries the right tag. With the new gateway and the old broadcaster nothing changes. With the old gateway and the new broadcaster `toOthers()` does not leave the sender out (the event reaches everyone, the sender included) until the worker is upgraded. Browsers connected before the worker restarted keep their old ids until they reconnect.
-2. **The admin and publish ports make room for a newcomer** instead of always refusing it (ADR-0044): a flood of idle connections can no longer keep `/healthz` or a real publisher out. Nothing to do; a monitor that relied on "the ninth connection to the admin port is closed" will see it served instead.
-3. **New and off by default:** `ready_requires_application` (with `admin_port`): `/readyz` is 503 while no application is connected; and the gauge `wsrv_ipc_application_connected` on `/metrics`. See [DEPLOYMENT.md](DEPLOYMENT.md) section 3 for when to turn the setting on.
+2. **Connection numbers are large now.** Each daemon run starts numbering connections at a random point in [1, 2^40], so a number is not handed out again by the next run (a signature, a log line or a socket id that names it cannot meet a different connection). `conn=` in the logs and the connection id your application sees are numbers of up to 13 digits instead of 1, 2, 3. Nothing documented promised small ones; if a test or a script does, set `first_connection_id = 1` (`WSRVD_FIRST_CONNECTION_ID=1`). Do not set it in production.
+3. **The admin and publish ports make room for a newcomer** instead of always refusing it (ADR-0044): a flood of idle connections can no longer keep `/healthz` or a real publisher out. Nothing to do; a monitor that relied on "the ninth connection to the admin port is closed" will see it served instead.
+4. **New and off by default:** `ready_requires_application` (with `admin_port`): `/readyz` is 503 while no application is connected; and the gauge `wsrv_ipc_application_connected` on `/metrics`. See [DEPLOYMENT.md](DEPLOYMENT.md) section 3 for when to turn the setting on.
 
 ## From 1.1.0 to 1.1.1
 

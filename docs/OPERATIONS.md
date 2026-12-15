@@ -127,7 +127,7 @@ ts=2026-11-26T12:00:09.001Z level=warn event=ip_limit suppressed=412 msg="server
 | `ts` | RFC 3339, UTC, milliseconds |
 | `level` | `error`, `warn`, `info` or `debug` |
 | `event` | a stable name (section 2.3): match on this in alerts, not on the text |
-| `conn` | the connection number, to follow one connection through its lines; absent when the line is not about one (the same number the application sees as the connection id) |
+| `conn` | the connection number, to follow one connection through its lines; absent when the line is not about one (the same number the application sees as the connection id). Since the audit release each daemon run starts counting at a random point in [1, 2^40] (so the first connection is not `conn=1` and a number is not reused by the next run; ADR-0044), set `first_connection_id` to start elsewhere |
 | `peer` | the client address, **only with `log_peer`** (section 2.2) |
 | `suppressed` | present when the line stands for more than one: how many of this event were held back since the last line (section 2.4) |
 | `dropped` | present when earlier lines could not be written (section 2.4) |
@@ -197,7 +197,7 @@ ADR-0023. Counters live in one bank per loop (relaxed atomics, no lock) and are 
 | Metric | Type | Status |
 |---|---|---|
 | `wsrv_connections_current` | gauge | done |
-| `wsrv_ipc_application_connected` | gauge | done (1.1.2, ADR-0044), `wsrvd` only, experimental: 1 from the moment an application's HELLO is accepted until its link ends, else 0. Alert on `== 0` for longer than your worker's restart takes (a crashed or stuck PHP worker is otherwise invisible to every probe) |
+| `wsrv_ipc_application_connected` | gauge | done (the release after 1.1.1, ADR-0044), `wsrvd` only, experimental: 1 from the moment an application's HELLO is accepted until its link ends, else 0. Alert on `== 0` for longer than your worker's restart takes (a crashed or stuck PHP worker is otherwise invisible to every probe) |
 | `wsrv_buffered_bytes` | gauge | done: bytes the connections hold in partial inbound messages and outbound queues (section 1.2.3, ADR-0040) |
 | `wsrv_connections_total{result}` | counter | done: `accepted`, `rejected_global_cap` (also a loop too overloaded to take a client), `rejected_ip_connections`, `rejected_ip_rate`, `rejected_ip_table`, `rejected_buffer_budget`, `handshake_failed` |
 | `wsrv_messages_total{direction,type}` | counter | done: `in`/`out` x `text`/`binary` (a streamed message counts when it starts) |

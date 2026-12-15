@@ -4,7 +4,7 @@ Part of the [independent audit](COMPREHENSIVE_AUDIT.md), 2026-12-15. This page i
 
 ## How much to trust this page
 
-The research was done with a small number of web searches (the maintainer is on a metered connection), so it rests on **search-result summaries and some community posts, not on a systematic reading of each project's documentation and issue tracker**. Each claim below names its source. Three limits to keep in mind:
+The research was done with a small number of web searches (web research was kept deliberately small), so it rests on **search-result summaries and some community posts, not on a systematic reading of each project's documentation and issue tracker**. Each claim below names its source. Three limits to keep in mind:
 
 - Vendor pages (Ably, Evil Martians) argue for their own product. They are cited for what they describe, not for their verdicts.
 - Blog posts and forum threads are anecdotes. Where one is the only source, the claim is marked *anecdotal*.

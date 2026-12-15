@@ -91,6 +91,7 @@ Result<void> EmbeddedConfig::set(std::string_view key, std::string_view value) {
         KeyEntry{"max_fragments", &EmbeddedConfig::set_max_fragments},
         KeyEntry{"max_data_frames_per_second", &EmbeddedConfig::set_max_data_frames_per_second},
         KeyEntry{"max_connections", &EmbeddedConfig::set_max_connections},
+        KeyEntry{"first_connection_id", &EmbeddedConfig::set_first_connection_id},
         KeyEntry{"admin_host", &EmbeddedConfig::set_admin_host},
         KeyEntry{"admin_port", &EmbeddedConfig::set_admin_port},
         KeyEntry{"max_connections_per_ip", &EmbeddedConfig::set_max_connections_per_ip},
@@ -367,6 +368,16 @@ Result<void> EmbeddedConfig::set_max_connections(std::string_view value) {
         return std::unexpected{number.error()};
     }
     server_.max_connections = *number;
+    return {};
+}
+
+Result<void> EmbeddedConfig::set_first_connection_id(std::string_view value) {
+    const auto number = parse_number<std::uint64_t>(value);
+    if (!number || *number == 0 || *number > kMaxFirstConnectionId) {
+        return fail(ErrorCode::InvalidConfig, "config: first_connection_id needs a number 1..2^50");
+    }
+    server_.first_connection_id = *number;
+    first_connection_id_set_ = true;
     return {};
 }
 

@@ -1,6 +1,6 @@
 # Implementation report of the independent audit
 
-Part of the [independent audit](COMPREHENSIVE_AUDIT.md), 2026-12-15. Base: `develop` at `0c9b74b` (1.1.1). Work: branch `audit/independent-audit`, eight commits (this report is the last), **local only**: nothing was pushed, tagged, released or published. Decisions that need the owner are listed at the end.
+Part of the [independent audit](COMPREHENSIVE_AUDIT.md), 2026-12-15. Base: `develop` at `0c9b74b` (1.1.1). Work: branch `audit/independent-audit`, nine commits, **local only**: nothing was pushed, tagged, released or published. Decisions that need the owner are listed at the end.
 
 ## 1. What changed, and why
 
@@ -8,11 +8,12 @@ Part of the [independent audit](COMPREHENSIVE_AUDIT.md), 2026-12-15. Base: `deve
 |---|---|---|---|
 | **F2** a full admin or publish port closes its **oldest** client that has not finished its head instead of refusing the newcomer | idle connections starved publishers (48 of 48 failed) and liveness probes | `src/server/admin_endpoint.cpp`, `publish_endpoint.cpp`, `publish_endpoint.hpp` | none in the C ABI, IPC or PHP API; the behaviour of a full port changes (ADR-0044 item 1) |
 | **F1** the second number of a socket id carries a 12-bit salt and a 21-bit HMAC tag; `toOthers()` honours only an id with the right tag | any user could hide their broadcasts from a chosen user | `bindings/php/src/Pusher/SocketId.php`, `GatewayConfig.php`, `Gateway.php`, `Laravel/WsrvBroadcaster.php` | `SocketId::generate/connection` take an optional secret (old calls behave as before); rolling upgrade: worker first, Laravel second ([UPGRADING](../UPGRADING.md)) |
+| **F1b** connection numbers no longer restart at 1 with every daemon run: the embedded server (`wsrvd`, the PHP embedded server) starts each run at a random point in [1, 2^40]; new key `first_connection_id` | **a flaw in my first F1 fix, found in review:** a 12-bit salt would have made replaying an old, never-expiring signature easy (2^-12 per attempt) for any number a user once held, which reaches private channels | `src/server/config.*`, `server.cpp`, `src/capi/embedded_config.*`, `embedded_server.cpp` | `conn=` in logs and the id an application sees are large numbers (up to 13 digits); `ServerConfig::first_connection_id` defaults to 1, so library users and tests are unchanged; nothing in the C ABI, IPC or PHP API changes |
 | **G1** `AdminExtension` hook; `wsrv_ipc_application_connected` gauge; `ready_requires_application` (default `false`, needs `admin_port`) | a dead worker was invisible to every probe | `src/server/admin_http.hpp`, `server.*`, `server_builder.*`, `src/capi/embedded_server.*`, `apps/wsrvd/{config,ipc_server,main,startup}.*` | one new metric, one new daemon key, one new C++ builder method; **no** change to `wsrv.h`, IPC 0.3 or the PHP API |
 | **D1** `wsrv_load` switches the per-address limits off | the documented benchmark command failed on every client since M10 | `tests/bench/load.cpp` | none (a test tool) |
 | Documentation | ADR-0044 (Proposed), the six audit documents, lesson 59, and updates to OPERATIONS, DEPLOYMENT, UPGRADING, CHANGELOG, LARAVEL_ECHO, SECURITY_DESIGN (T26, T27), EVIDENCE, PERFORMANCE | `docs/` | none |
 
-Commits (oldest first): `27346d1` F2, `f02171f` F1, `cce9c46` G1, `9c6d28c` documents, `00c3425` a gateway-to-broadcaster test, `404f079` D1 and the benchmark reproduction, `84d4b82` changelog, and this report. 45 files, about 1,100 lines added before this report, about 600 of them documentation.
+Commits (oldest first): `27346d1` F2, `f02171f` F1, `cce9c46` G1, `9c6d28c` documents, `00c3425` a gateway-to-broadcaster test, `404f079` D1 and the benchmark reproduction, `84d4b82` changelog, `16e4d68` this report's first version, and the commit that reworks F1 after review (F1b). 45 files, about 1,100 lines added before this report, about 600 of them documentation.
 
 **Compatibility checked:** the C ABI (`include/wsrv/wsrv.h`) and its symbol check were not touched and `check_c_api` passes in the suite; IPC 0.3 frames and fields are unchanged; PHP changes are additive (optional parameters, new `GatewayConfig` methods). The behaviour changes are the two stated in ADR-0044 and in UPGRADING.
 
@@ -26,8 +27,8 @@ Every line was run in the dev container (Ubuntu 24.04, GCC 14, Clang 18) unless 
 | Baseline TSan | `ctest --preset tsan` | **1,634 passed** |
 | New tests red on the old code | `AdminServer.AFullPort*`, `ASteady*`; `PublishServer.AFullPort*`, `ASteady*`; the `pusher socket id with a secret` tests | failed before the fix (admin: 40 of 40 probes refused; publish: 39 of 40 publishes failed; "expected NULL, got 4243"), passed after |
 | New test that pins the property the fix must keep | `PublishServer.AClientSendingItsBodyAfterTheTokenCheckIsNeverDroppedForANewcomer` | passes before and after, on purpose |
-| After all changes | `ctest --preset dev` | **1,643 passed**, 2 skipped |
-| After all changes, TSan | `ctest --preset tsan` | **1,642 passed** |
+| After all changes | `ctest --preset dev` | **1,648 passed**, 2 skipped (a first full run during the review hit four timing-sensitive tests failing while another project's Jest run kept the machine at a load average of 33: `TimerWheel.DrainingAHugeBacklog...`, `PublishServer.WhileTheServerShutsDown...`, `HostBridgeTest.AHostThatDoesNotPoll...`, `php_pusher_interop`; each passed alone, 45 of 45 repetitions for the three unit tests, and a full run at load 20 to 28 passed 1,648 of 1,648. They are timing tests that need a quiet machine, which is a weakness of the suite, not a regression of the change) |
+| After all changes, TSan | `ctest --preset tsan` | **1,647 passed** |
 | Style and boundaries | `format-check`, `check-banned`, `check-includes`, `header-check`, clang-tidy (`tidy` preset, warnings as errors) | clean |
 | PHP | `php bindings/php/tests/run.php` (host PHP 8.5.4; the container's PHP 8.3.6 gave 251 before the changes) | 251 before, **255 after**, 0 failed |
 | Mutation check of F1 | revert the gateway to `SocketId::generate($conn)` | the new glue test fails ("toOthers() leaves the sender out: expected 41, got NULL"), then restored |
@@ -73,7 +74,7 @@ Same machine class as the published tables (13th Gen Intel Core i7-13700H, 20 lo
 
 Against [PERFORMANCE](../PERFORMANCE.md): the fan-out numbers reproduce (published 212,000 and 484,000 deliveries per second); one loop of echo is 15 to 20 percent faster than the 2026-10-30 figures (later syscall and wake-up work, ADR-0035 and 0036); two and four loops are within the run-to-run spread (the spread is large: 280,000 to 390,000 for two loops), and **four loops are still no better than two**, the point the document already calls unexplained. Single-digit-percent differences between runs here mean nothing; a factor of 1.4 between two runs of the same configuration is normal on this setup because the load generator shares the machine.
 
-**What was not reproduced:** the cross-product table of the README (Workerman, Swoole and Reverb against wsrv with a PHP worker): it builds four container images from the network, and the maintainer's connection is metered. Memory per idle connection (8.3 KiB), TLS cost, permessage-deflate cost, slow-consumer and worker-restart behaviour under load were not re-measured; the maintainer's soak test (2 hours, 162 faults) was not re-run. p99.9 is not reported by the tools.
+**What was not reproduced:** the cross-product table of the README (Workerman, Swoole and Reverb against wsrv with a PHP worker): it builds four container images from the network, a large download that was not started without being asked. Memory per idle connection (8.3 KiB), TLS cost, permessage-deflate cost, slow-consumer and worker-restart behaviour under load were not re-measured; the maintainer's soak test (2 hours, 162 faults) was not re-run. p99.9 is not reported by the tools.
 
 **What the numbers say about the product:** the connection layer is not where a real application will run out first. The cross-product benchmark's PHP worker answers a no-op handler at about 100,000 to 190,000 messages per second ([BENCHMARKS](../BENCHMARKS.md)); a handler that takes 1 ms per message caps one worker at 1,000 per second whatever the loops do, and a daemon accepts exactly one application (LIMITATIONS section 2). That is arithmetic about the design, not a measurement; no handler with real work was benchmarked.
 
@@ -81,7 +82,7 @@ Against [PERFORMANCE](../PERFORMANCE.md): the fan-out numbers reproduce (publish
 
 1. **Not verified by this audit:** TLS (OpenSSL configuration, certificate reload), Autobahn conformance, the C ABI's ownership rules, and the line-by-line correctness of `connection.cpp`, `session.cpp`, the frame parser and the message assembler (they are covered by the sanitiser, TSan and fuzz runs, not reviewed).
 2. **The F2 residual:** a burst of new connections that fills all slots inside the milliseconds one request needs still wins that request.
-3. **The F1 trade-off:** a 12-bit salt where there were about 30 random bits (LIMITATIONS section 3); a signature lifetime would remove it.
+3. **The F1 design rests on two things:** a short salt (12 bits, because ten digits hold 33 and the tag needs 21) and connection numbers that do not repeat. If an operator pins `first_connection_id` (or the kernel's random source fails and the daemon falls back to 1), the replay protection is gone and the old 2^-12 per-attempt replay applies. A signature lifetime would remove the dependency; it is not in the Pusher protocol.
 4. **G1 is off by default** (`ready_requires_application`), so an operator who does not read the guide still has the old probes. The metric is always on.
 5. **Observation O4** (the installer follows a redirect without restricting the scheme) is a small hardening that was read but not tested, and not made.
 6. **Tests that cannot run here:** the Laravel broadcaster (`WsrvBroadcaster`) is not unit-tested without Laravel installed; its changed line is covered through `GatewayConfig::connectionOfSocketId` (a gateway-to-config test and a mutation check) and by `tests/laravel_check.php`, which needs a Laravel application and was **not run**. A real-browser run with `pusher-js` and `laravel-echo` (the maintainer's `tests/echo_browser`) was **not run**; the socket id still has the shape `pusher-js` requires (checked by a regex over 200 ids), but the claim "Echo still works" rests on the 255 PHP tests and the real-daemon interop test in the suite (`php_pusher_interop`), not on a browser.
@@ -93,7 +94,7 @@ Against [PERFORMANCE](../PERFORMANCE.md): the fan-out numbers reproduce (publish
 2. **Merge `audit/independent-audit` into `develop`**, and when to release it. The branch is local; the workflow is PRs into `develop` ([CONTRIBUTING](../../CONTRIBUTING.md)), so a PR is the next step, which was not taken without the owner. The full suite runs in about 40 seconds locally (1,635 tests, build excluded); CI minutes are finite.
 3. **Whether `docs/audit/` is published as is.** `SECURITY_FINDINGS.md` describes two issues that are fixed on the branch; do not publish it on a branch that lacks the fixes. `INDUSTRY_RESEARCH.md` is an analysis of other products and is deliberately not linked from the README, the quickstart or the Docker Hub overview, in line with the rule not to promote other libraries; whether to keep it in the repository at all is the owner's call.
 4. **Which roadmap items to start**, if any, and the version number of the release that carries this.
-5. **Consent for what the audit did not do:** downloading and running Autobahn, `testssl.sh` and the competitor images for the full benchmark (metered connection), and any push to GitHub.
+5. **Consent for what the audit did not do:** downloading and running Autobahn, `testssl.sh` and the competitor images for the full benchmark (large downloads), and any push to GitHub.
 
 ## 5. What the brief asked for and this audit did not do
 

@@ -21,8 +21,12 @@ namespace Wsrv\Pusher;
  *     second = salt (12 bits) << 21 | tag (21 bits)       at most 33 bits, so at most 10 digits
  *     tag    = 21 bits taken from the first four bytes of HMAC-SHA256(secret, "wsrv-socket-id-v1\0" . connection . "." . salt)
  *
- * The salt makes two connections that get the same number (after a daemon restart) get different
- * ids; the tag is what the broadcaster checks. A browser that has not been given an id by the
+ * The salt separates two connections that get the same number; the tag is what the broadcaster
+ * checks. The salt is short because the tag needs the rest of the ten digits (an older Laravel
+ * broadcaster refuses more), so it does **not** protect against a signature being replayed on a
+ * later connection that gets the same number: signatures never expire. What does is that the
+ * daemon does not hand out the same number twice, not within a run and, since ADR-0044, not in
+ * the next run either (the embedded server starts its count at a random point). A browser that has not been given an id by the
  * gateway can guess a tag with probability 2^-21 per request, and cannot tell whether it did.
  * Without a secret (an old gateway, or code that only wants the shape) the second number is a plain
  * random one and `connection()` reads the shape only, as it always did.

@@ -90,6 +90,50 @@ TEST(Server, EchoesATextMessageOverARealSocket) {
     EXPECT_EQ(frame->payload, "hello over tcp");
 }
 
+class IdRecordingFactory final : public wsrv::IHandlerFactory {
+public:
+    std::unique_ptr<wsrv::IWebSocketHandler> create(const wsrv::ConnectionInfo& info) override {
+        const std::lock_guard lock{mutex_};
+        ids_.push_back(info.id);
+        return std::make_unique<EchoHandler>();
+    }
+    std::vector<wsrv::ConnectionId> ids() {
+        const std::lock_guard lock{mutex_};
+        return ids_;
+    }
+
+private:
+    std::mutex mutex_;
+    std::vector<wsrv::ConnectionId> ids_;
+};
+
+TEST(Server, ConnectionNumbersStartWhereTheConfigurationSaysAndCountUp) {  // ADR-0044
+    IdRecordingFactory factory;
+    wsrv::ServerBuilder builder;
+    builder.listen("127.0.0.1", 0).handler_factory(factory);
+    builder.config().handshake.allowed_origins = {"https://app.example.com"};
+    builder.config().first_connection_id = 4'000'000'000ULL;
+    RunningServer running{builder};
+    TcpClient first{running.port()};
+    ASSERT_TRUE(first.upgrade());
+    TcpClient second{running.port()};
+    ASSERT_TRUE(second.upgrade());
+    ASSERT_TRUE(eventually([&] { return factory.ids().size() == 2; }));
+    EXPECT_EQ(factory.ids(), (std::vector<wsrv::ConnectionId>{4'000'000'000ULL, 4'000'000'001ULL}));
+}
+
+TEST(Server, WithNoConfigurationTheFirstConnectionIsNumberOne) {
+    IdRecordingFactory factory;
+    wsrv::ServerBuilder builder;
+    builder.listen("127.0.0.1", 0).handler_factory(factory);
+    builder.config().handshake.allowed_origins = {"https://app.example.com"};
+    RunningServer running{builder};
+    TcpClient client{running.port()};
+    ASSERT_TRUE(client.upgrade());
+    ASSERT_TRUE(eventually([&] { return !factory.ids().empty(); }));
+    EXPECT_EQ(factory.ids().front(), 1U);
+}
+
 TEST(Server, ARefusedOriginGets403AndIsClosed) {
     EchoFactory factory;
     RunningServer running{echo_builder(factory)};
