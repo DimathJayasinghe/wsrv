@@ -119,9 +119,11 @@ final class WsrvBroadcaster extends Broadcaster
     {
         $socket = $payload['socket'] ?? null;
         unset($payload['socket']);
-        // The sender's own socket is left out (toOthers()). A socket id this daemon did not make
-        // leaves nobody out: the event is delivered to everyone, which is the safe way to be wrong.
-        $except = is_string($socket) ? (SocketId::connection($socket) ?? 0) : 0;
+        // The sender's own socket is left out (toOthers()). The id comes from a header the browser writes, so
+        // it counts only if it carries the tag the gateway put in it (SocketId, audit finding F1): anything
+        // else, a forged id, one from a gateway older than 1.1.2 or a mistake, leaves nobody out and the event
+        // is delivered to everyone, which is the safe way to be wrong.
+        $except = is_string($socket) ? ($this->config->connectionOfSocketId($socket) ?? 0) : 0;
 
         $frames = [];
         foreach ($this->formatChannels($channels) as $channel) {

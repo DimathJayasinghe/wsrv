@@ -6,27 +6,70 @@ declare(strict_types=1);
 namespace Wsrv\Pusher;
 
 /**
- * `<connection id>.<random number>`: the shape pusher-js and Laravel expect (two numbers and a dot).
+ * `<connection id>.<second number>`: the shape pusher-js and Laravel expect (two numbers and a dot).
  * The gateway builds it, so a browser never chooses it. Laravel hands it back as `X-Socket-ID` when a
  * request should not be echoed to its own sender (`toOthers()`), and the connection id in front is
- * what lets the broadcaster say "except this connection". That is all it is used for: a forged id
- * can at worst leave one other connection out of one broadcast, and every signature is bound to the
- * real socket id of the connection that subscribes.
+ * what lets the broadcaster say "except this connection". Every signature is bound to the real
+ * socket id of the connection that subscribes.
+ *
+ * The header is written by the browser, and the connection id is a small counter. Read on its own it
+ * would let any signed-in user name somebody else's connection and so hide from that person the
+ * broadcasts the user causes (audit finding F1). Pusher itself is safe from this because its socket
+ * id is two large random numbers and the whole id has to match. wsrv excludes by connection id only
+ * (that is all the daemon knows), so with the app secret the second number is made of two parts:
+ *
+ *     second = salt (12 bits) << 21 | tag (21 bits)       at most 33 bits, so at most 10 digits
+ *     tag    = the first 21 bits of HMAC-SHA256(secret, "wsrv-socket-id-v1\0" . connection . "." . salt)
+ *
+ * The salt makes two connections that get the same number (after a daemon restart) get different
+ * ids; the tag is what the broadcaster checks. A browser that has not been given an id by the
+ * gateway can guess a tag with probability 2^-21 per request, and cannot tell whether it did.
+ * Without a secret (an old gateway, or code that only wants the shape) the second number is a plain
+ * random one and `connection()` reads the shape only, as it always did.
  */
 final class SocketId
 {
-    public static function generate(int $connection): string
+    private const SALT_BITS = 12;
+    private const TAG_BITS = 21;
+    private const TAG_MASK = (1 << self::TAG_BITS) - 1;
+    private const CONTEXT = "wsrv-socket-id-v1\0";
+
+    public static function generate(int $connection, ?string $secret = null): string
     {
-        return $connection . '.' . random_int(1, 1_000_000_000);
+        if ($secret === null) {
+            return $connection . '.' . random_int(1, 1_000_000_000);
+        }
+        $salt = random_int(0, (1 << self::SALT_BITS) - 1);
+        return $connection . '.' . (($salt << self::TAG_BITS) | self::tag($secret, $connection, $salt));
     }
 
-    /** @return int|null the connection id, or null if $socketId is not a well-formed one */
-    public static function connection(string $socketId): ?int
+    /**
+     * @param string|null $secret when given, the tag must be the one `generate()` made for this connection
+     * @return int|null the connection id, or null if $socketId is not a well-formed one (or its tag is wrong)
+     */
+    public static function connection(string $socketId, ?string $secret = null): ?int
     {
-        if (preg_match('/\A([1-9][0-9]{0,18})\.[0-9]{1,10}\z/', $socketId, $m) !== 1) {
+        if (preg_match('/\A([1-9][0-9]{0,18})\.([0-9]{1,10})\z/', $socketId, $m) !== 1) {
             return null;
         }
         $id = (int) $m[1];
-        return (string) $id === $m[1] ? $id : null;   // more than PHP_INT_MAX saturates, and then differs
+        if ((string) $id !== $m[1]) {   // more than PHP_INT_MAX saturates, and then differs
+            return null;
+        }
+        if ($secret === null) {
+            return $id;
+        }
+        $second = (int) $m[2];
+        $salt = $second >> self::TAG_BITS;
+        if ($salt >= (1 << self::SALT_BITS) || (string) $second !== $m[2]) {   // not a number this scheme makes
+            return null;
+        }
+        return hash_equals((string) self::tag($secret, $id, $salt), (string) ($second & self::TAG_MASK)) ? $id : null;
+    }
+
+    private static function tag(string $secret, int $connection, int $salt): int
+    {
+        $mac = hash_hmac('sha256', self::CONTEXT . $connection . '.' . $salt, $secret, true);
+        return (int) (unpack('N', $mac)[1] & self::TAG_MASK);   // the first 32 bits, of which 21 are kept
     }
 }
