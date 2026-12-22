@@ -131,8 +131,8 @@ Result<void> EmbeddedConfig::set(std::string_view key, std::string_view value) {
     return fail(ErrorCode::InvalidConfig, "config: unknown key");
 }
 
-/// The pub/sub keys (ADR-0027) and the logging keys (ADR-0037), in their own table so `set` stays
-/// within the size the linter allows.
+/// The pub/sub keys (ADR-0027), the logging keys (ADR-0037) and the PROXY protocol switch
+/// (ADR-0045), in their own table so `set` stays within the size the linter allows.
 /// @return nothing when `key` is not one of them.
 std::optional<Result<void>> EmbeddedConfig::set_more_key(std::string_view key,
                                                          std::string_view value) {
@@ -152,6 +152,7 @@ std::optional<Result<void>> EmbeddedConfig::set_more_key(std::string_view key,
                  &EmbeddedConfig::set_broker_max_topics_per_connection},
         KeyEntry{"broker_max_subscriptions", &EmbeddedConfig::set_broker_max_subscriptions},
         KeyEntry{"broker_max_payload_bytes", &EmbeddedConfig::set_broker_max_payload_bytes},
+        KeyEntry{"proxy_protocol", &EmbeddedConfig::set_proxy_protocol},
     };
     for (const KeyEntry& entry : kMoreKeys) {
         if (entry.name == key) {
@@ -587,6 +588,17 @@ Result<void> EmbeddedConfig::add_trusted_proxy(std::string_view value) {
     } catch (const std::bad_alloc&) {
         return fail(ErrorCode::ResourceExhausted, "config: out of memory");
     }
+    return {};
+}
+
+/// ADR-0045: needs trusted_proxy as well, which the server's validation checks once every key is
+/// in (the keys may come in any order).
+Result<void> EmbeddedConfig::set_proxy_protocol(std::string_view value) {
+    const std::optional<bool> flag = parse_bool(value);
+    if (!flag) {
+        return fail(ErrorCode::InvalidConfig, "config: a boolean is true, false, 1 or 0");
+    }
+    server_.proxy_protocol = *flag;
     return {};
 }
 

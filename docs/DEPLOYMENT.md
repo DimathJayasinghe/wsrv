@@ -92,7 +92,9 @@ app.example.com {
 }
 ```
 
-**Traefik, Envoy, HAProxy, AWS ALB and other proxies:** all upgrade WebSockets; keep their idle timeout above 30 s (ALB's default of 60 s is fine) and make sure they append the client to `X-Forwarded-For`. Then set `WSRVD_TRUSTED_PROXY` to their address range. A PROXY-protocol-only TCP balancer is not supported yet: raise the per-IP limits instead (ADR-0029 section 6).
+**Traefik, Envoy, HAProxy, AWS ALB and other proxies:** all upgrade WebSockets; keep their idle timeout above 30 s (ALB's default of 60 s is fine) and make sure they append the client to `X-Forwarded-For`. Then set `WSRVD_TRUSTED_PROXY` to their address range.
+
+**A TCP load balancer** (AWS NLB, HAProxy in `mode tcp`, nginx `stream`, TLS passthrough to `wsrvd`) cannot add a header. Turn on its PROXY protocol and set `WSRVD_PROXY_PROTOCOL=true` with `WSRVD_TRUSTED_PROXY` set to the balancers' range; switch both ends together, because each refuses the other's traffic otherwise (OPERATIONS 1.2.4, ADR-0045).
 
 Match `allow_origin` to the page's origin as the browser sends it (`https://app.example.com`), not to the proxy.
 

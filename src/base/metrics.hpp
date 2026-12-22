@@ -24,6 +24,8 @@ enum class Metric : std::uint8_t {
     RejectedIpRate,
     RejectedIpTable,
     RejectedBufferBudget,
+    RejectedProxyUntrusted,  ///< a PROXY listener closed a peer outside trusted_proxy (ADR-0045)
+    RejectedProxyHeader,     ///< a missing, malformed or oversized PROXY header (ADR-0045)
     HandshakeFailed,
     // wsrv_messages_total{direction,type}
     MessagesInText,

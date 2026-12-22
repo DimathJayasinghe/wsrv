@@ -238,6 +238,19 @@ TEST(EmbeddedConfig, MalformedTrustedProxySettingsAreRefusedAndChangeNothing) {
     EXPECT_EQ(config.server().client_ip_header, "X-Forwarded-For");
 }
 
+TEST(EmbeddedConfig, TheProxyProtocolSwitchIsABooleanAndOffByDefault) {  // ADR-0045
+    EmbeddedConfig config;
+    EXPECT_FALSE(config.server().proxy_protocol);
+    for (const char* bad : {"", "yes", "on", "true "}) {
+        EXPECT_FALSE(config.set("proxy_protocol", bad).has_value()) << "'" << bad << "'";
+    }
+    EXPECT_FALSE(config.server().proxy_protocol) << "a refused value changes nothing";
+    EXPECT_TRUE(config.set("proxy_protocol", "true").has_value());
+    EXPECT_TRUE(config.server().proxy_protocol);
+    EXPECT_TRUE(config.set("proxy_protocol", "0").has_value());
+    EXPECT_FALSE(config.server().proxy_protocol);
+}
+
 TEST(EmbeddedConfig, AtMostSixtyFourTrustedProxiesAreAccepted) {
     EmbeddedConfig config;
     for (int i = 0; i < 64; ++i) {

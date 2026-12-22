@@ -53,6 +53,21 @@ namespace {
     return {};
 }
 
+/// Who names the client: the forwarded header (ADR-0029) and the PROXY protocol (ADR-0045).
+[[nodiscard]] Result<void> validate_client_address(const ServerConfig& config) {
+    if (config.trusted_proxies.size() > kMaxTrustedProxies) {
+        return std::unexpected{bad_config("trusted_proxies has too many entries (ADR-0029)")};
+    }
+    if (!is_token(config.client_ip_header)) {
+        return std::unexpected{bad_config("client_ip_header is not a header name (ADR-0029)")};
+    }
+    if (config.proxy_protocol && config.trusted_proxies.empty()) {
+        return std::unexpected{
+            bad_config("proxy_protocol needs trusted_proxy: the balancers allowed to send it")};
+    }
+    return {};
+}
+
 [[nodiscard]] Result<void> validate_limits(const ServerConfig& config) {
     if (const Result<void> listeners = validate_listeners(config); !listeners) {
         return listeners;
@@ -70,11 +85,8 @@ namespace {
         return std::unexpected{
             bad_config("max_new_connections_per_ip_per_second out of range (ADR-0021)")};
     }
-    if (config.trusted_proxies.size() > kMaxTrustedProxies) {
-        return std::unexpected{bad_config("trusted_proxies has too many entries (ADR-0029)")};
-    }
-    if (!is_token(config.client_ip_header)) {
-        return std::unexpected{bad_config("client_ip_header is not a header name (ADR-0029)")};
+    if (const Result<void> client = validate_client_address(config); !client) {
+        return client;
     }
     if (config.http.max_request_line == 0 || config.http.max_total_bytes == 0 ||
         config.http.max_headers == 0) {

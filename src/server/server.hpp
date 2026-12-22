@@ -160,6 +160,7 @@ private:
     void on_accept(Fd client, const Endpoint& peer);
     void refuse_for_ip_limit(Fd client, Admission verdict);
     void refuse_for_buffer_budget(Fd client);
+    void refuse_untrusted_proxy_peer();
     void hand_off(std::size_t worker, Fd client, const Endpoint& peer, ConnectionId id);
     void begin_shutdown();
     void force_shutdown();

@@ -26,6 +26,8 @@
 
 namespace wsrv {
 
+struct ProxiedClient;  // server/proxy_header_transport.hpp (ADR-0045)
+
 /// Read-only wiring shared by every connection of a server (a parameter object).
 struct ConnectionContext {
     IConnectionHost& host;
@@ -81,10 +83,13 @@ struct ConnectionContext {
 /// Thread-affinity: loop-thread-only.
 class Connection final : public IEventHandler, public Session, private IMessageSink {
 public:
+    /// @param proxied the client a PROXY header named, filled in by the transport that reads the
+    /// header (ADR-0045); null when the listener has no PROXY protocol.
     Connection(ConnectionId id,
                const Endpoint& peer,
                std::unique_ptr<ITransport> transport,
-               const ConnectionContext& context);
+               const ConnectionContext& context,
+               std::shared_ptr<ProxiedClient> proxied = nullptr);
     Connection(const Connection&) = delete;
     Connection& operator=(const Connection&) = delete;
     Connection(Connection&&) = delete;
@@ -117,8 +122,9 @@ public:
     [[nodiscard]] ConnectionId id() const noexcept override {
         return id_;
     }
-    /// The client address: the TCP peer, or, behind a trusted proxy, the address its header named
-    /// once the upgrade request was read (ADR-0029). Port 0 in the second case.
+    /// The client address: the TCP peer; behind a PROXY balancer, the source its PROXY header named
+    /// (ADR-0045); behind a trusted HTTP proxy, the address its forwarded header named once the
+    /// upgrade request was read (ADR-0029, port 0).
     [[nodiscard]] const Endpoint& peer() const noexcept override {
         return client_;
     }
@@ -146,6 +152,7 @@ private:
     void on_bytes(MutableByteView chunk);
     void on_handshake_bytes(MutableByteView chunk);
     [[nodiscard]] bool resolve_client();
+    [[nodiscard]] std::optional<Endpoint> forwarded_client() const;
     void establish(HandshakeOutcome& outcome, MutableByteView leftover);
     void await_decision(HandshakeOutcome& outcome, ByteView leftover);
     void on_waiting_event(PollEvents events);
@@ -216,6 +223,8 @@ private:
     /// The per-IP slot this connection took itself (a client behind a trusted proxy, ADR-0029);
     /// given back by release(). Empty when the accept path took the slot, or none was needed.
     std::optional<Endpoint> client_slot_;
+    /// What the PROXY header named, and the slot taken for it then (ADR-0045); null without one.
+    std::shared_ptr<ProxiedClient> proxied_;
     std::unique_ptr<ITransport> transport_;
     ConnectionContext ctx_;
     BufferLedger ledger_;  ///< what this connection has charged to the buffered-bytes budget

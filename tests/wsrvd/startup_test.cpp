@@ -467,6 +467,17 @@ TEST_F(EnvironmentTest, RepeatableKeysTakeACommaListAndAddToWhatFlagsAdd) {
     EXPECT_EQ(origins[2], "https://flag.example");
 }
 
+TEST_F(EnvironmentTest, TheProxyProtocolSwitchAndItsBalancersComeFromTheEnvironment) {
+    const auto startup = run_with({},
+                                  {"WSRVD_IPC_SOCKET=/run/a.sock",
+                                   "WSRVD_PROXY_PROTOCOL=true",
+                                   "WSRVD_TRUSTED_PROXY=10.0.0.0/16,192.168.1.5"});
+    ASSERT_TRUE(startup.has_value());
+    const auto& server = startup->config.embedded().server();
+    EXPECT_TRUE(server.proxy_protocol);
+    EXPECT_EQ(server.trusted_proxies.size(), 2U);
+}
+
 TEST_F(EnvironmentTest, AnEmptyVariableCountsAsUnsetAndOtherPrefixesAreNeverRead) {
     const auto startup = run_with({},
                                   {"WSRVD_IPC_SOCKET=/run/a.sock",
@@ -600,6 +611,12 @@ TEST(Usage, NamesThePerIpLimitFlagsWithTheirDefaults) {  // ADR-0021 section 5
     EXPECT_NE(text.find("--max-connections-per-ip"), std::string_view::npos);
     EXPECT_NE(text.find("--max-new-connections-per-ip-per-second"), std::string_view::npos);
     EXPECT_NE(text.find("0 = no limit"), std::string_view::npos);
+}
+
+TEST(Usage, NamesTheProxyProtocolFlagAndThatItNeedsTrustedProxies) {  // ADR-0045
+    const std::string_view text = wsrv::wsrvd::usage();
+    EXPECT_NE(text.find("--proxy-protocol"), std::string_view::npos);
+    EXPECT_NE(text.find("--trusted-proxy"), std::string_view::npos);
 }
 
 TEST(Usage, NamesTheBufferedBytesBudgetAndWhatToSetItTo) {  // ADR-0040

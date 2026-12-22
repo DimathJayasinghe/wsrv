@@ -67,6 +67,11 @@ struct ServerConfig {
     std::vector<IpNet> trusted_proxies;
     /// The header that names the client: X-Forwarded-For is read as a list, any other as one value.
     std::string client_ip_header = "X-Forwarded-For";
+    /// The PROXY protocol, v1 or v2, on the WebSocket listener (ADR-0045): every connection must
+    /// begin with a header from a peer inside `trusted_proxies` (which must not be empty); a peer
+    /// outside it is closed at accept. The header's source becomes the client address. Off by
+    /// default; the admin, publish and IPC listeners never read one.
+    bool proxy_protocol = false;
     /// The admin listener for /metrics, /healthz and /readyz (ADR-0023). Absent = off. Plain HTTP
     /// and unauthenticated: keep it on loopback or behind a network policy.
     std::optional<Endpoint> admin;

@@ -36,7 +36,7 @@ extern "C" {
 
 /* (major << 16) | minor. Compare the major with the one you compiled against. From 1.0 the major
  * changes only with wsrv 2.0 and a minor only adds (ADR-0016 amendment A4). */
-#define WSRV_ABI_VERSION ((1u << 16) | 1u) /* 1.1: the key max_buffered_bytes (ADR-0040) */
+#define WSRV_ABI_VERSION ((1u << 16) | 2u) /* 1.2: the key proxy_protocol (ADR-0045) */
 WSRV_API uint32_t wsrv_abi_version(void);
 
 typedef enum wsrv_status {
@@ -125,6 +125,9 @@ WSRV_API void wsrv_config_free(wsrv_config *config); /* NULL is fine */
  *                        a proxy the per-IP limits and the peer address in events are the client's.
  *   client_ip_header     the header naming the client, default "X-Forwarded-For" (read as a list,
  *                        rightmost untrusted entry); any other name is read as one address.
+ *   proxy_protocol       (1.2) "true": every connection must begin with a PROXY protocol header,
+ *                        v1 or v2, from a peer inside trusted_proxy (required); other peers are
+ *                        closed at accept. The header's source is the client address. Default false.
  *   handshake_decision_timeout_ms  how long the host has to answer, default 3000 (> 0)
  *   max_pending_handshakes  most upgrades waiting at once, default 256 (> 0); more get 503
  *   max_pending_send_bytes  per loop, the most payload bytes of wsrv_send_* calls waiting for the

@@ -402,6 +402,12 @@ void Server::on_accept(Fd client, const Endpoint& peer) {
         }
         return;
     }
+    // A PROXY listener (ADR-0045 section 2) serves only its balancers: any other peer could name
+    // any address in a header, and cannot be served without one (the spec forbids guessing).
+    if (config_.proxy_protocol && !is_trusted_proxy(config_.trusted_proxies, peer)) {
+        refuse_untrusted_proxy_peer();
+        return;  // the descriptor is closed here, without a byte read
+    }
     // The connections together hold more than the budget (ADR-0040): shed the newcomer before it
     // takes a per-IP slot. A soft cap, so the connections that exist are not touched.
     if (buffered_.load(std::memory_order_relaxed) >= config_.max_buffered_bytes) {
@@ -467,6 +473,19 @@ void Server::refuse_for_buffer_budget(Fd client) {
     static_cast<void>(
         sys_.send(client.get(), kAnswer503.data(), kAnswer503.size(), MSG_NOSIGNAL | MSG_DONTWAIT));
 }  // the descriptor is closed here
+
+/// A peer outside `trusted_proxy` on a PROXY listener (ADR-0045): counted, logged on the 1st, 2nd,
+/// 4th... time (a scanner must not flood the log), closed by the caller. No answer: the peer is
+/// not one of ours, and the stream would have had to start with a header.
+void Server::refuse_untrusted_proxy_peer() {
+    main_->metrics().add(Metric::RejectedProxyUntrusted);
+    const std::uint64_t total = main_->metrics().read(Metric::RejectedProxyUntrusted);
+    if ((total & (total - 1)) == 0) {
+        logger_.log(LogLevel::Warn,
+                    "proxy_untrusted",
+                    "server: a peer outside trusted_proxy reached the PROXY listener, closing it");
+    }
+}
 
 /// Give the descriptor to another loop. The task must be copyable, so the move-only Fd travels in
 /// a shared_ptr; if the task is never run (the loop is gone) the Fd is closed with it.

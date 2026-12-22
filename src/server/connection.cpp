@@ -3,6 +3,7 @@
 
 #include "base/assert.hpp"
 #include "server/client_ip.hpp"
+#include "server/proxy_header_transport.hpp"
 
 #include <algorithm>
 #include <array>
@@ -106,9 +107,11 @@ void Connection::guarded(Call&& call) {
 Connection::Connection(ConnectionId id,
                        const Endpoint& peer,
                        std::unique_ptr<ITransport> transport,
-                       const ConnectionContext& context)
-    : id_{id}, peer_{peer}, client_{peer}, transport_{std::move(transport)}, ctx_{context},
-      ledger_{context.buffered}, driver_{context.negotiator, context.config.http} {}
+                       const ConnectionContext& context,
+                       std::shared_ptr<ProxiedClient> proxied)
+    : id_{id}, peer_{peer}, client_{peer}, proxied_{std::move(proxied)},
+      transport_{std::move(transport)}, ctx_{context}, ledger_{context.buffered},
+      driver_{context.negotiator, context.config.http} {}
 
 Connection::~Connection() {
     release();  // normally finish() already did; this covers a server torn down with live clients
@@ -273,20 +276,26 @@ void Connection::on_handshake_bytes(MutableByteView chunk) {
     }
 }
 
-/// Behind a trusted proxy (ADR-0029) the TCP peer is the proxy, so the client is named by the
-/// forwarded header, read only because the peer is trusted. The client is admitted through the
-/// per-IP table now, the way the accept path does for everyone else. Anything unusable keeps the
-/// proxy's own address, which only makes the limits stricter. @return false if the client was
-/// refused (the answer is queued).
+/// Behind a PROXY balancer (ADR-0045) the header already named the client, and a client outside
+/// `trusted_proxy` was admitted then: it is only taken over here. Behind a trusted proxy (ADR-0029,
+/// which is also what a PROXY source inside `trusted_proxy` is, for example a CDN in front of the
+/// balancer) the client is named by the forwarded header, read only because the peer is trusted
+/// (see forwarded_client()), and admitted through the per-IP table now, the way the accept path
+/// does for everyone else. Anything unusable keeps the proxy's own address, which only makes the
+/// limits stricter. @return false if the client was refused (the answer is queued).
 bool Connection::resolve_client() {
     const ServerConfig& config = ctx_.config;
-    if (config.trusted_proxies.empty() || !is_trusted_proxy(config.trusted_proxies, peer_)) {
+    const bool proxied = proxied_ != nullptr && proxied_->source.has_value();
+    const Endpoint peer = proxied_ != nullptr ? proxied_->source.value_or(peer_) : peer_;
+    if (proxied && !is_trusted_proxy(config.trusted_proxies, peer)) {
+        client_ = peer;
+        client_slot_ = std::exchange(proxied_->slot, std::nullopt);  // taken when the header came
+        return true;
+    }
+    if (config.trusted_proxies.empty() || !is_trusted_proxy(config.trusted_proxies, peer)) {
         return true;  // the accept path already admitted this address, or there are no limits
     }
-    const std::vector<std::string_view> values = driver_.request().values(config.client_ip_header);
-    const std::optional<Endpoint> named =
-        client_address(config.trusted_proxies, forwarded_style(config.client_ip_header), values);
-    const Endpoint client = named.value_or(peer_);
+    const Endpoint client = forwarded_client().value_or(peer);
     if (ctx_.ip_limits != nullptr) {
         const Admission verdict = ctx_.ip_limits->admit(client);
         if (verdict != Admission::Admitted) {
@@ -301,6 +310,20 @@ bool Connection::resolve_client() {
     }
     client_ = client;
     return true;
+}
+
+/// The client a trusted proxy's forwarded header names (ADR-0029), or nothing. On a PROXY listener
+/// (ADR-0045) the header is believed only after a PROXY header that named a source which is itself
+/// a trusted proxy (a CDN in front of the balancer). A TCP balancer never writes or strips the
+/// header, so after a PROXY header that named nobody (LOCAL, UNKNOWN, UNSPEC, AF_UNIX) the one in
+/// the request is the client's own claim: the client is then the balancer, as a fail-safe.
+std::optional<Endpoint> Connection::forwarded_client() const {
+    if (proxied_ != nullptr && !proxied_->source.has_value()) {
+        return std::nullopt;
+    }
+    const ServerConfig& config = ctx_.config;
+    const std::vector<std::string_view> values = driver_.request().values(config.client_ip_header);
+    return client_address(config.trusted_proxies, forwarded_style(config.client_ip_header), values);
 }
 
 /// The 101 is queued (it is written before any frame), the session starts Open and the handler
@@ -938,6 +961,11 @@ void Connection::release() noexcept {
     if (client_slot_ && ctx_.ip_limits != nullptr) {
         ctx_.ip_limits->release(*client_slot_);  // the slot this connection took itself (ADR-0029)
         client_slot_.reset();
+    }
+    if (proxied_ != nullptr && ctx_.ip_limits != nullptr) {
+        if (const std::optional<Endpoint> slot = std::exchange(proxied_->slot, std::nullopt)) {
+            ctx_.ip_limits->release(*slot);  // taken at the PROXY header, never taken over
+        }
     }
     if (watching_) {
         ctx_.host.unwatch(watch_);

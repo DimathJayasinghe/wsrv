@@ -13,7 +13,7 @@ The defaults and the allowed range of every limit are in `docs/REQUIREMENTS.md` 
 | Area | Keys |
 |---|---|
 | Listening | `listen_host`, `listen_port`, `threads` (event loops: start at the number of cores you give it) |
-| Who may connect | `allow_origin` (repeatable), `allow_missing_origin`, `trusted_proxy` (repeatable), `client_ip_header` |
+| Who may connect | `allow_origin` (repeatable), `allow_missing_origin`, `trusted_proxy` (repeatable), `client_ip_header`, `proxy_protocol` |
 | Limits | `max_connections`, `max_connections_per_ip`, `max_new_connections_per_ip_per_second`, `max_message_size`, `max_frame_payload`, `max_fragments`, `max_data_frames_per_second`, `max_pending_send_bytes`, `max_buffered_bytes`, `event_queue_events`, `event_queue_bytes`, `shutdown_grace_ms` |
 | Authenticating upgrades | `handshake_hook`, `handshake_forward_header` (repeatable), `handshake_decision_timeout_ms`, `max_pending_handshakes` |
 | TLS | `tls_cert`, `tls_key`, `tls_sni` (repeatable) |
@@ -63,7 +63,7 @@ Two limits keep one client address from taking the whole server: `max_connection
 
 - **Who is "one address":** an IPv4 address; an IPv4-mapped IPv6 address counts as the IPv4 address it maps; any other IPv6 address counts as its **/64** (a subscriber owns at least a /64, so single addresses would let one machine rotate through 2^64 of them). The port is ignored.
 - **What the client sees:** `HTTP/1.1 429 Too Many Requests` with `Retry-After: 1` and a closed connection. A client that already sent its request may see a reset instead: the answer is best effort, the close is the guarantee. The global cap (`max_connections`) keeps its silent close.
-- **Behind a reverse proxy** every user would share the proxy's address, so tell the server which peers are your proxies (section 1.2.1) and the limits then count real clients. **Behind a NAT or a PROXY-protocol-only load balancer** (no header) every user is still one address: raise the limits or set them to `0` and rate-limit at the balancer (the PROXY protocol is not implemented yet; ADR-0029 section 6).
+- **Behind a reverse proxy** every user would share the proxy's address, so tell the server which peers are your proxies (section 1.2.1) and the limits then count real clients. **Behind a TCP load balancer** (AWS NLB, HAProxy in `mode tcp`, nginx `stream`, TLS passthrough) switch on its PROXY protocol and `proxy_protocol` (section 1.2.4). **Behind a NAT** every user is still one address: raise the limits or set them to `0` and rate-limit at the edge.
 - **Cost:** a table of at most `2 * max_connections` entries (about 40 bytes plus the map node each), one mutex taken twice per connection life. An idle server holds no per-address state. When the table is full a new address is refused (fail closed), after one sweep of entries that carry no information.
 
 #### 1.2.1 The real client address behind a reverse proxy (ADR-0029)
@@ -78,7 +78,7 @@ client_ip_header = X-Forwarded-For   # default; any other name is read as one si
 - **Which entry is the client:** for `X-Forwarded-For` (a list every proxy appends to) the **rightmost entry that is not itself a trusted proxy**; what lies left of it is controlled by the client and never used. For `X-Real-IP`, `CF-Connecting-IP`, `True-Client-IP` and the like, the single value. Your proxy must set or overwrite the header (nginx: `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;` for a list, `proxy_set_header X-Real-IP $remote_addr;` for one value).
 - **Fail safe:** a missing header, an entry that is not an address, more than 32 entries or more than 1 KiB all leave the proxy's own address in place, so the limits only get stricter.
 - **What changes:** a connection from a trusted proxy takes no per-IP slot at accept (the proxy would exhaust its own budget) but still counts against `max_connections`. Once its upgrade request is valid, the client address is admitted through the per-IP limits (429 or 503 on refusal, like any handshake refusal) and the slot comes back when the connection ends. The application's `open` event, the handshake hook and the logs then show the client, with port 0.
-- **Not yet:** PROXY protocol v1/v2 and the `Forwarded` (RFC 7239) header.
+- **Not yet:** the `Forwarded` (RFC 7239) header. For a TCP load balancer, which cannot add a header, see section 1.2.4.
 
 ### 1.2.2 Application sends waiting for a loop (ADR-0032)
 
@@ -94,6 +94,32 @@ Every connection is bounded on its own (a partial message at most `max_message_s
 - **What to set:** the default protects a host with several GiB. If the process has a memory limit (`MemoryMax`, a container limit), set the key to **about half of it**, after the deflate figure of section 1.1 and the other memory the process needs; `deploy/kubernetes/wsrv.yaml` sets 256 MiB for its 1 GiB limit. A healthy server holds close to nothing here (an idle or echoing connection holds zero), so a limit well below the default sheds nothing in normal operation. If `rejected_buffer_budget` grows while clients are healthy, look for slow readers (a queue near `max_queued_bytes` closes the connection under the default slow-consumer policy) and for fragmented uploads that never finish.
 - **If you raise other limits, raise this one with them.** The default is sized for ordinary message sizes. With `max_message_size` raised for file or image transfer, a limit of M bytes per message means about `1 GiB / M` unfinished messages at once before new clients are refused (50 MiB: about 20). The same goes for `max_queued_bytes`, and for an application that broadcasts large messages to many subscribers: a broadcast is copied into each subscriber's queue, and a slow reader keeps its copy. Size the key for the worst case you intend to serve, within about half of the memory limit; if the two do not fit, the host is too small for that workload.
 - **Not done:** closing existing connections to get back under the limit (a hard cap) is a separate decision.
+
+### 1.2.4 Behind a TCP load balancer: the PROXY protocol (ADR-0045)
+
+A TCP (layer 4) load balancer forwards bytes without reading HTTP, so it cannot add `X-Forwarded-For`; with TLS end to end it cannot read the request at all. Such balancers name the client with the PROXY protocol (HAProxy's specification, versions 1 and 2): one small header before the first byte of the connection.
+
+```ini
+proxy_protocol = true          # every connection must begin with a PROXY v1 or v2 header
+trusted_proxy = 10.0.0.0/16    # required: the balancers, the only peers allowed to send it
+```
+
+- **The header is required, and only from the balancers.** A peer outside `trusted_proxy` is closed at accept, before a byte is read. A connection from a balancer that does not begin with a valid header is closed without an answer. There is no "header if present" mode: a port that took both would let any client name any address, and the specification forbids guessing.
+- **Switch both ends together.** With the balancer sending and `proxy_protocol` off, every upgrade fails (the header reads as a broken request); the other way round, every connection is closed. While you switch, watch `wsrv_connections_total{result="rejected_proxy_header"}` and the `proxy_header_refused` log line.
+- **Versions:** 1 and 2 are both accepted on the port, told apart by their first bytes. At most 536 bytes. TLVs (an AWS VPC endpoint id, TLS details) are skipped, not used; a CRC32c TLV is not verified. A LOCAL header (the balancer's own health check) and `PROXY UNKNOWN` are served as the balancer.
+- **What changes:** the header's source address and port become the client address for the per-IP limits, the application's `open` event, the handshake hook and `log_peer`. The per-IP limits are applied as soon as the header is read, before the TLS handshake, so one client cannot make the server do TLS work faster than its rate. A refusal there is a closed connection, counted in `rejected_ip_*`, not a 429: nothing has been read that could be answered.
+- **A CDN in front of the balancer:** when the header names an address that is itself in `trusted_proxy`, that proxy's `X-Forwarded-For` is read as in section 1.2.1. In every other case `X-Forwarded-For` is ignored on this port: after a LOCAL or `UNKNOWN` header it could only have come from the client, so those connections count as the balancer.
+- **Time:** the header must be complete within `handshake_timeout` (default 5 s).
+- **Only the WebSocket port.** The admin, publish and IPC listeners never read a header.
+
+On the balancer (its own documentation is the reference):
+
+| Balancer | Setting |
+|---|---|
+| HAProxy | `send-proxy-v2` (or `send-proxy` for version 1) on the `server` line of the backend |
+| nginx `stream` | `proxy_protocol on;` in the `server` block that proxies to `wsrvd` |
+| AWS Network Load Balancer | the target group attribute `proxy_protocol_v2.enabled` = `true` |
+| Kubernetes | the PROXY protocol option of your cloud load balancer's Service annotations, or of your ingress controller's TCP or TLS-passthrough mode |
 
 ### 1.3 Frame, fragment and frame-rate limits (ADR-0016 A1)
 
@@ -170,6 +196,8 @@ Never logged at any level: tokens and credentials, cookies and other headers, me
 | `tls_reload_skipped` | info | SIGHUP, but TLS is off |
 | `tls_reload_failed`, `tls_config` | error | the certificate or key cannot be used; `tls_config` lines name the file and the reason. The old certificate stays in use |
 | `conn_limit`, `ip_limit`, `loop_overloaded` | warn | a limit refused a client (section 1.2 and `max_connections`) |
+| `proxy_header_refused` | warn | on a `proxy_protocol` port, a connection from a balancer did not begin with a valid PROXY header and was closed (section 1.2.4). A stream of these right after a change: the balancer is not sending the header, or sends a version or size this server refuses |
+| `proxy_untrusted` | warn | on a `proxy_protocol` port, a peer outside `trusted_proxy` connected and was closed at accept. Logged on the 1st, 2nd, 4th... time. A balancer address missing from the list, or something reaching the port around the balancer |
 | `buffer_budget` | warn | the connections together hold `max_buffered_bytes` or more, so a new client was refused with a 503 (section 1.2.3, ADR-0040). Rate-limited. Repeated: slow readers or unfinished fragmented messages are holding the memory, or the limit is set too low for your load |
 | `origin_refused` | warn | the Origin header is not in `allow_origin`. A wrong list shows up here at once; scanners show up as a rate-limited stream |
 | `handshake_refused` | info | the upgrade was refused for another reason (malformed, too large). Any client can cause it, so it is deliberately not a warning |
@@ -228,7 +256,7 @@ ADR-0023. Counters live in one bank per loop (relaxed atomics, no lock) and are 
 | `wsrv_connections_current` | gauge | done |
 | `wsrv_ipc_application_connected` | gauge | done (the release after 1.1.1, ADR-0044), `wsrvd` only, experimental: 1 from the moment an application's HELLO is accepted until its link ends, else 0. Alert on `== 0` for longer than your worker's restart takes (a crashed or stuck PHP worker is otherwise invisible to every probe) |
 | `wsrv_buffered_bytes` | gauge | done: bytes the connections hold in partial inbound messages and outbound queues (section 1.2.3, ADR-0040) |
-| `wsrv_connections_total{result}` | counter | done: `accepted`, `rejected_global_cap` (also a loop too overloaded to take a client), `rejected_ip_connections`, `rejected_ip_rate`, `rejected_ip_table`, `rejected_buffer_budget`, `handshake_failed` |
+| `wsrv_connections_total{result}` | counter | done: `accepted`, `rejected_global_cap` (also a loop too overloaded to take a client), `rejected_ip_connections`, `rejected_ip_rate`, `rejected_ip_table`, `rejected_buffer_budget`, `rejected_proxy_untrusted` and `rejected_proxy_header` (a `proxy_protocol` port, section 1.2.4), `handshake_failed` |
 | `wsrv_messages_total{direction,type}` | counter | done: `in`/`out` x `text`/`binary` (a streamed message counts when it starts) |
 | `wsrv_bytes_total{direction}` | counter | done: bytes at the socket (ciphertext under TLS); `out` counts bytes the transport accepted |
 | `wsrv_close_total{class}` | counter | done: `normal` (1000, 1001), `protocol_error` (1002, 1003, 1007, 1009, 1010), `policy` (1008), `abnormal` (no Close frame: 1005, 1006, 1015), `other` (1011-1014 and application codes) |
@@ -317,7 +345,7 @@ What to watch: `wsrv_broker_deliveries_total{result="refused"}` rising means a l
 - systemd unit: `NoNewPrivileges=yes`, `ProtectSystem=strict`, `ProtectHome=yes`, `PrivateTmp=yes`, `PrivateDevices=yes`, `RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX`, `SystemCallFilter=@system-service`, `LimitNOFILE=…`, `MemoryMax=…`, `Restart=on-failure`.
 - Container: the official image runs as uid 10001 with a built-in `HEALTHCHECK` and only the libraries the daemon links against. Run it with a read-only root filesystem and every capability dropped, as `deploy/kubernetes/wsrv.yaml` does.
 - Kernel tuning (documented, not applied by the server): `net.core.somaxconn`, `net.ipv4.tcp_max_syn_backlog`, `tcp_syncookies=1`, `fs.file-max`, ephemeral port range, `tcp_keepalive_*`.
-- Behind a reverse proxy: configure `trusted_proxy`, ensure proxy timeouts > heartbeat, forward `Upgrade/Connection`, pass the real client IP in `X-Forwarded-For` (or another single-address header) and list the proxies in `trusted_proxy` (section 1.2.1); the PROXY protocol is not implemented yet.
+- Behind a reverse proxy: configure `trusted_proxy`, ensure proxy timeouts > heartbeat, forward `Upgrade/Connection`, pass the real client IP in `X-Forwarded-For` (or another single-address header) and list the proxies in `trusted_proxy` (section 1.2.1). Behind a TCP load balancer, use its PROXY protocol with `proxy_protocol` (section 1.2.4).
 - Capacity planning: memory/connection × max_connections + buffer pool headroom; and set `max_buffered_bytes` (section 1.2.3) to about half of the memory limit, so that a flood of buffering clients is answered with 503s instead of an out-of-memory kill; measured in `docs/PERFORMANCE.md` and `docs/BENCHMARKS.md`.
 
 ## 6. Runbook
