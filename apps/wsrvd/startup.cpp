@@ -16,6 +16,7 @@ namespace {
 constexpr std::string_view kConfigFlag = "--config=";
 constexpr std::string_view kEnvironmentPrefix = "WSRVD_";
 constexpr std::string_view kHealthcheckFlag = "--healthcheck";
+constexpr std::string_view kCheckConfigFlag = "--check-config";
 constexpr std::string_view kGenerateTokenFlag = "--generate-token";
 constexpr std::string_view kGenerateTokenPrefix = "--generate-token=";
 
@@ -197,6 +198,8 @@ Result<void> apply_arguments(Startup& startup, std::span<const std::string_view>
     for (const std::string_view arg : args) {
         if (arg == kHealthcheckFlag) {
             startup.healthcheck = true;
+        } else if (arg == kCheckConfigFlag) {
+            startup.check_config = true;
         } else if (const Result<void> done = apply(startup.config, arg); !done) {
             return done;
         }
@@ -327,6 +330,10 @@ constexpr std::string_view kUsageText =
            "                             key=value line under the same names (for a log collector)\n"
            "  --log-stream=stderr|stdout (stderr)  where the lines go; stdout for a collector that\n"
            "                             treats everything on stderr as an error\n"
+           "  --check-config             read and check everything a start would (the\n"
+           "                             environment, --config files, flags, token files), print\n"
+           "                             the settings in use (secrets as <set>) and what a start\n"
+           "                             would warn about, open nothing; exit 0 = usable, 1 = not\n"
            "  --healthcheck              probe the running daemon (GET /healthz on the admin port,\n"
            "                             else connect to the websocket port and, for a Unix socket, the IPC socket);\n"
            "                             exit 0 = healthy, 1 = not; reads the same settings\n"
@@ -412,6 +419,9 @@ Result<Startup> prepare(std::span<const std::string_view> args,
     }
     if (const Result<void> done = startup.config.finish(); !done) {
         return std::unexpected{done.error()};
+    }
+    if (startup.healthcheck && startup.check_config) {
+        return fail(ErrorCode::InvalidConfig, "--healthcheck and --check-config are two modes");
     }
     if (startup.healthcheck) {
         return startup;  // it only looks at the sockets: no secret needs reading

@@ -33,6 +33,8 @@ Everything is a key. Put it where your platform keeps configuration:
 | A config file | `--config=/etc/wsrv/wsrvd.conf`, lines `key = value` |
 | Flags | `--max-connections=20000` |
 
+Before you deploy, run the same settings with **`wsrvd --check-config`** (add it to the command line, keep the environment): it prints the values in effect after all three layers, secrets as `<set>`, and what a start would warn about, opens nothing, and exits 1 with the reason if a start would refuse the configuration (OPERATIONS section 7).
+
 Precedence: **environment, then `--config` and flags in order; later wins.** A repeatable key (`allow_origin`, `trusted_proxy`, `handshake_forward_header`, `tls_sni`) takes a comma list in one variable. An empty variable counts as unset; an **unknown `WSRVD_*` variable stops the start** and names itself, so a typo cannot silently weaken a setting. **Secrets are never environment variables**: put each token in a file (mode 0600) and name the file (`ipc_token_file`, `publish_token_file`); Kubernetes mounts these from a Secret.
 
 The settings most deployments need:
