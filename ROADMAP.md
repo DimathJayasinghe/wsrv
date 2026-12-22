@@ -6,10 +6,10 @@ Order: security, then hardening of what exists, then developer experience, then 
 
 ## 1. Security and hardening
 
-### R1. The PROXY protocol v1/v2 — **done on `feat/proxy-protocol`** (ADR-0045, Proposed)
+### R1. The PROXY protocol v1/v2 — **done on `feat/proxy-protocol`** (ADR-0045, Accepted)
 - **Problem:** behind a TCP load balancer (AWS NLB, HAProxy `mode tcp`, nginx `stream`, TLS passthrough) every client is the balancer, and the documentation told operators to switch the per-IP limits off.
-- **Approach:** a sans-I/O parser in `http/`, a transport decorator under TLS, header required from `trusted_proxy` and refused from anyone else, the named client admitted through the per-IP limits before TLS.
-- **Acceptance:** `wss://` works behind a header; per-IP limits count the named client; untrusted peers and missing headers are closed; slots never leak. **Tests:** 24 parser, 9 transport, 13 end to end, 3 TLS, `fuzz_proxy_header`. **Size:** M. **Depends on:** nothing. **API:** additive (`proxy_protocol` key, `WSRV_ABI_VERSION` 1.2).
+- **Approach:** a sans-I/O parser in `http/`, a transport decorator under TLS, header required from the balancers in `proxy_protocol_from` (a list of its own, never every address) and refused from anyone else, the named client admitted through the per-IP limits before TLS.
+- **Acceptance:** `wss://` works behind a header; per-IP limits count the named client; untrusted peers and missing headers are closed; slots never leak. **Tests:** 24 parser, 9 transport, 13 end to end, 3 TLS, `fuzz_proxy_header`. **Size:** M. **Depends on:** nothing. **API:** additive (`proxy_protocol` and `proxy_protocol_from` keys, `WSRV_ABI_VERSION` 1.2).
 
 ### R2. Fuzz the parsers that have no target (audit P1.4, the remaining half)
 - **Problem:** `client_address` (X-Forwarded-For), `is_valid_host_header` and `parse_ip_net` parse peer or operator text and are not fuzzed.
@@ -25,6 +25,12 @@ Order: security, then hardening of what exists, then developer experience, then 
 - **Problem:** the IPC protocol is the door for every other language and only the PHP client is tested against it.
 - **Approach:** golden frame vectors as data files plus a black-box runner that drives a client through HELLO refusals, send, close, broker commands, backpressure and reconnect.
 - **Acceptance:** the PHP client passes in CI; a deliberately broken client fails. **Size:** M. **Depends on:** nothing; unblocks F5. **API:** none.
+
+### R5. Follow-ups from the ADR-0045 review (each S, additive)
+- A header-time per-IP refusal on a listener **without** TLS answers the prebuilt 429/503 with `Retry-After` (never cleartext on TLS).
+- Pre-existing: the accept-time 429/503 of ADR-0021 and ADR-0040 is written in clear text on TLS listeners too; settle "answer in clear only on a plain listener" in an ADR-0021 amendment.
+- `handshake_timeout` as a text key for `wsrvd` and embedders (today a fixed 5 s there).
+- The rest of audit P1.4: a weekly scheduled 10-minute fuzz run, and a fuzz target for the PHP `Frame::decode`.
 
 ## 2. Compatibility and developer experience
 

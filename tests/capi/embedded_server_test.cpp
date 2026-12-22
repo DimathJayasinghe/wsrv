@@ -289,7 +289,7 @@ TEST(EmbeddedServer, TheProxyProtocolWithoutTrustedProxiesIsRefusedAtStartNaming
     EXPECT_EQ(result.error().code, ErrorCode::InvalidConfig);
     EXPECT_NE((*server)->start_error().find("proxy_protocol"), std::string::npos)
         << (*server)->start_error();
-    EXPECT_NE((*server)->start_error().find("trusted_proxy"), std::string::npos);
+    EXPECT_NE((*server)->start_error().find("proxy_protocol_from"), std::string::npos);
 }
 
 TEST(EmbeddedServer, EventQueueLimitsTooSmallAreRefusedAtCreate) {

@@ -471,11 +471,11 @@ TEST_F(EnvironmentTest, TheProxyProtocolSwitchAndItsBalancersComeFromTheEnvironm
     const auto startup = run_with({},
                                   {"WSRVD_IPC_SOCKET=/run/a.sock",
                                    "WSRVD_PROXY_PROTOCOL=true",
-                                   "WSRVD_TRUSTED_PROXY=10.0.0.0/16,192.168.1.5"});
+                                   "WSRVD_PROXY_PROTOCOL_FROM=10.0.0.0/16,192.168.1.5"});
     ASSERT_TRUE(startup.has_value());
     const auto& server = startup->config.embedded().server();
     EXPECT_TRUE(server.proxy_protocol);
-    EXPECT_EQ(server.trusted_proxies.size(), 2U);
+    EXPECT_EQ(server.proxy_protocol_from.size(), 2U);
 }
 
 TEST_F(EnvironmentTest, AnEmptyVariableCountsAsUnsetAndOtherPrefixesAreNeverRead) {
@@ -616,7 +616,7 @@ TEST(Usage, NamesThePerIpLimitFlagsWithTheirDefaults) {  // ADR-0021 section 5
 TEST(Usage, NamesTheProxyProtocolFlagAndThatItNeedsTrustedProxies) {  // ADR-0045
     const std::string_view text = wsrv::wsrvd::usage();
     EXPECT_NE(text.find("--proxy-protocol"), std::string_view::npos);
-    EXPECT_NE(text.find("--trusted-proxy"), std::string_view::npos);
+    EXPECT_NE(text.find("--proxy-protocol-from"), std::string_view::npos);
 }
 
 TEST(Usage, NamesTheBufferedBytesBudgetAndWhatToSetItTo) {  // ADR-0040

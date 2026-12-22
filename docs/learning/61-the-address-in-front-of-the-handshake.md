@@ -24,6 +24,8 @@ So `proxy_protocol = true` means two things at once:
 
 Trust is a property of *who sent the bytes* (the TCP peer, which the kernel reports and the client cannot forge), never of *what the bytes say*.
 
+**Two powers, two lists.** The first version reused `trusted_proxy` for "may send a PROXY header". A design review showed why that is wrong: `trusted_proxy` already means "whose `X-Forwarded-For` is believed". Balancers are usually listed as a subnet, say `10.0.0.0/16`. A client at `10.0.5.7` connecting through an internal balancer gets a header naming `10.0.5.7`, which is inside the list, so the server would read the `X-Forwarded-For` that client wrote itself, and believe any address it liked. The fix is least privilege: `proxy_protocol_from` lists who may send the header, `trusted_proxy` lists whose forwarded header is believed, and on a PROXY port the second is consulted only for the address a header names. One more line of configuration buys a trust model where every grant is for exactly one power.
+
 ## 2. Underneath TLS
 The header arrives before the TLS ClientHello. If the server parsed it next to the HTTP parser, it would only ever see bytes that TLS had already decrypted: the `ws://` tests would pass and every `wss://` connection behind a balancer would fail. Before writing any code, the first question was therefore "how does `TlsTransport` get its ciphertext?". The answer (it pulls bytes through the `ITransport` it wraps, using OpenSSL memory BIOs) decided the design: the header reader is one more `ITransport` decorator, placed *under* TLS:
 
@@ -69,8 +71,9 @@ One case goes the other way: if the header names an address that is itself a tru
 - **Counting the slot twice.** Admitted at the header, then admitted again from `X-Forwarded-For`, and released once: the table drifts. `resolve_client()` takes the slot over and skips the header lookup.
 
 ## Exercises
-1. Write a version 1 header that the parser refuses only when its CRLF arrives. Why can't every invalid line be refused early?
-2. A balancer sends version 2 with a CRC32c TLV. What would it take to verify it, and what would it protect against that `trusted_proxy` does not?
-3. Change `handshake_timeout` to 1 s and run `ABalancerThatSendsNothingIsClosedAtTheHandshakeTimeout`. The specification suggests at least 3 s; what goes wrong below that on a lossy network?
-4. Move the per-IP check from the decorator's callback to `resolve_client()`. Which test still passes, and what attack does the change let back in?
-5. Read option 2 of ADR-0045 (`recv` with `MSG_PEEK`). Sketch it. What would it change in `ISyscalls` and in the test fakes?
+1. Why does `0.0.0.0/0` have prefix 96, not 0, inside the server, and what would a catch-all check that only tests `prefix == 0` miss?
+2. Write a version 1 header that the parser refuses only when its CRLF arrives. Why can't every invalid line be refused early?
+3. A balancer sends version 2 with a CRC32c TLV. What would it take to verify it, and what would it protect against that `trusted_proxy` does not?
+4. Change `handshake_timeout` to 1 s and run `ABalancerThatSendsNothingIsClosedAtTheHandshakeTimeout`. The specification suggests at least 3 s; what goes wrong below that on a lossy network?
+5. Move the per-IP check from the decorator's callback to `resolve_client()`. Which test still passes, and what attack does the change let back in?
+6. Read option 2 of ADR-0045 (`recv` with `MSG_PEEK`). Sketch it. What would it change in `ISyscalls` and in the test fakes?

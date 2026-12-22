@@ -53,9 +53,12 @@ private:
     std::vector<std::string> peers_;
 };
 
+/// `balancers` may send the PROXY header (proxy_protocol_from); `proxies` are whose forwarded
+/// header is believed (trusted_proxy): two lists, two powers (ADR-0045 section 2).
 wsrv::ServerBuilder behind_balancer(PeerRecorder& factory,
                                     std::size_t per_ip = 0,
-                                    std::vector<std::string> trusted = {"127.0.0.0/8"}) {
+                                    std::vector<std::string> balancers = {"127.0.0.0/8"},
+                                    std::vector<std::string> proxies = {}) {
     wsrv::ServerBuilder builder;
     builder.listen("127.0.0.1", 0).handler_factory(factory);
     wsrv::ServerConfig& config = builder.config();
@@ -63,7 +66,10 @@ wsrv::ServerBuilder behind_balancer(PeerRecorder& factory,
     config.proxy_protocol = true;
     config.max_connections_per_ip = per_ip;
     config.max_new_connections_per_ip_per_second = 0;
-    for (const std::string& text : trusted) {
+    for (const std::string& text : balancers) {
+        config.proxy_protocol_from.push_back(*wsrv::parse_ip_net(text));
+    }
+    for (const std::string& text : proxies) {
         config.trusted_proxies.push_back(*wsrv::parse_ip_net(text));
     }
     return builder;
@@ -275,7 +281,7 @@ TEST(ProxyProtocolServer, ACdnInFrontOfTheBalancerIsFollowedToItsForwardedHeader
     // The header names 198.51.100.5, which is itself a listed proxy (a CDN edge): its
     // X-Forwarded-For names the client, as for a direct connection from it (ADR-0029).
     PeerRecorder factory;
-    RunningServer running{behind_balancer(factory, 1, {"127.0.0.0/8", "198.51.100.0/24"})};
+    RunningServer running{behind_balancer(factory, 1, {"127.0.0.0/8"}, {"198.51.100.0/24"})};
     TcpClient client{running.port()};
     ASSERT_TRUE(upgraded(client,
                          "PROXY TCP4 198.51.100.5 192.0.2.10 1234 443\r\n",
@@ -291,12 +297,46 @@ TEST(ProxyProtocolServer, ACdnInFrontOfTheBalancerIsFollowedToItsForwardedHeader
     EXPECT_EQ(refused.rfind("HTTP/1.1 429 ", 0), 0U) << "one slot per client, through any edge";
 }
 
-TEST(ProxyProtocolServer, TheSwitchNeedsTheBalancersToBeListed) {
+TEST(ProxyProtocolServer, ASourceInsideTheBalancerRangeCannotNameItselfWithAForwardedHeader) {
+    // The spoof the second list closes: a client behind an internal balancer, whose own address is
+    // inside the balancers' range, adds X-Forwarded-For. Only trusted_proxy (empty here) decides
+    // whose forwarded header is believed, so the header's source stays the client.
+    PeerRecorder factory;
+    RunningServer running{behind_balancer(factory, 1, {"127.0.0.0/8", "10.0.0.0/16"})};
+    TcpClient client{running.port()};
+    ASSERT_TRUE(upgraded(
+        client, "PROXY TCP4 10.0.5.7 10.0.0.1 40000 443\r\n", "X-Forwarded-For: 203.0.113.99\r\n"));
+    EXPECT_TRUE(eventually([&] { return factory.peers().size() == 1; }));
+    EXPECT_EQ(factory.peers().at(0), "10.0.5.7:40000");
+}
+
+TEST(ProxyProtocolServer, AForwardedHeaderProxyIsNotABalancer) {
+    // In trusted_proxy, not in proxy_protocol_from: on a PROXY listener it may not connect.
+    PeerRecorder factory;
+    RunningServer running{behind_balancer(factory, 0, {"10.0.0.0/8"}, {"127.0.0.0/8"})};
+    TcpClient client{running.port()};
+    static_cast<void>(client.send(std::string{kAlice} + TcpClient::upgrade_request()));
+    EXPECT_TRUE(closed_without_an_answer(client));
+    EXPECT_TRUE(eventually(
+        [&] { return running.server().metrics().value(Metric::RejectedProxyUntrusted) == 1; }));
+}
+
+TEST(ProxyProtocolServer, TheSwitchNeedsItsOwnListOfBalancersAndNeverEveryAddress) {
     wsrv::ServerConfig config;
     config.proxy_protocol = true;
     EXPECT_FALSE(wsrv::validate(config).has_value());
     config.trusted_proxies.push_back(*wsrv::parse_ip_net("10.0.0.0/8"));
+    EXPECT_FALSE(wsrv::validate(config).has_value()) << "trusted_proxy is not the balancer list";
+    config.proxy_protocol_from.push_back(*wsrv::parse_ip_net("10.0.0.0/8"));
     EXPECT_TRUE(wsrv::validate(config).has_value());
+    for (const char* everyone : {"0.0.0.0/0", "::/0", "::ffff:0:0/96", "::/80"}) {
+        wsrv::ServerConfig wide = config;
+        wide.proxy_protocol_from.push_back(*wsrv::parse_ip_net(everyone));
+        EXPECT_FALSE(wsrv::validate(wide).has_value()) << everyone;
+    }
+    wsrv::ServerConfig off = config;
+    off.proxy_protocol = false;
+    EXPECT_FALSE(wsrv::validate(off).has_value()) << "balancers listed without the switch";
 }
 
 }  // namespace

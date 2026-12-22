@@ -126,8 +126,12 @@ WSRV_API void wsrv_config_free(wsrv_config *config); /* NULL is fine */
  *   client_ip_header     the header naming the client, default "X-Forwarded-For" (read as a list,
  *                        rightmost untrusted entry); any other name is read as one address.
  *   proxy_protocol       (1.2) "true": every connection must begin with a PROXY protocol header,
- *                        v1 or v2, from a peer inside trusted_proxy (required); other peers are
- *                        closed at accept. The header's source is the client address. Default false.
+ *                        v1 or v2, from a peer inside proxy_protocol_from (required); other peers
+ *                        are closed at accept. The header's source is the client address; on such
+ *                        a listener trusted_proxy applies only to that source. Default false.
+ *   proxy_protocol_from  (1.2) an address or CIDR of a TCP load balancer allowed to send the
+ *                        header; repeatable, at most 64, never 0.0.0.0/0 or ::/0; only with
+ *                        proxy_protocol.
  *   handshake_decision_timeout_ms  how long the host has to answer, default 3000 (> 0)
  *   max_pending_handshakes  most upgrades waiting at once, default 256 (> 0); more get 503
  *   max_pending_send_bytes  per loop, the most payload bytes of wsrv_send_* calls waiting for the

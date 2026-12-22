@@ -143,11 +143,8 @@ Result<void> LoopShard::on_proxy_header(const ProxyHeaderResult& header,
                                         ProxiedClient& proxied) {
     if (header.status != ProxyHeaderStatus::Complete) {
         bank_.add(Metric::RejectedProxyHeader);
-        host_->log(LogRecord{LogLevel::Warn,
-                             "proxy_header_refused",
-                             "connection did not begin with a valid PROXY header, closing it",
-                             id,
-                             {}});
+        // The parser's reason is fixed text naming the rule, never header bytes (T14).
+        host_->log(LogRecord{LogLevel::Warn, "proxy_header_refused", header.reason, id, {}});
         return fail(ErrorCode::ConnectionClosed, "PROXY header refused");
     }
     proxied.source = proxy_source_endpoint(header.source);
@@ -173,7 +170,7 @@ Result<void> LoopShard::on_proxy_header(const ProxyHeaderResult& header,
 /// proxy took none (ADR-0029): the connection gives back the slot of the client it admitted.
 void LoopShard::give_back(const Endpoint& peer) {
     shared_.live.fetch_sub(1);
-    if (shared_.ip_limits != nullptr && !is_trusted_proxy(shared_.config.trusted_proxies, peer)) {
+    if (shared_.ip_limits != nullptr && accept_takes_ip_slot(shared_.config, peer)) {
         shared_.ip_limits->release(peer);
     }
 }

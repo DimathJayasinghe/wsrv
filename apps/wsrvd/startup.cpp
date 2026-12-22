@@ -22,6 +22,7 @@ constexpr std::string_view kGenerateTokenPrefix = "--generate-token=";
 /// The keys that may be given several times (ADR-0030 section 1): one variable carries a comma list.
 [[nodiscard]] bool repeatable(std::string_view key) noexcept {
     return key == "allow_origin" || key == "handshake_forward_header" || key == "trusted_proxy" ||
+           key == "proxy_protocol_from" ||
            key == "tls_sni";
 }
 
@@ -359,9 +360,10 @@ constexpr std::string_view kUsageText =
            "                             is one address: list the proxy below instead)\n"
            "  --trusted-proxy=ADDR|CIDR  a proxy or load balancer of yours (repeatable): its\n"
            "                             X-Forwarded-For (--client-ip-header) names the client\n"
-           "  --proxy-protocol=BOOL (false)  every connection begins with a PROXY v1/v2 header\n"
-           "                             from a --trusted-proxy (TCP load balancers: AWS NLB,\n"
-           "                             HAProxy, nginx stream); other peers are closed\n"
+           "  --proxy-protocol=BOOL (false)  --proxy-protocol-from=ADDR|CIDR (repeatable)\n"
+           "                             every connection begins with a PROXY v1/v2 header from one\n"
+           "                             of these TCP load balancers (AWS NLB, HAProxy, nginx\n"
+           "                             stream); other peers are closed\n"
            "  --max-buffered-bytes=BYTES (1 GiB)  the bytes all connections may hold in unfinished\n"
            "                             messages and unwritten output; over it new clients get\n"
            "                             503 (set about half the memory limit: OPERATIONS 1.2.3)\n"

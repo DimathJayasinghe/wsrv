@@ -246,9 +246,15 @@ TEST(ProxyHeaderV2, UnspecAndUnixFamiliesKeepTheTcpPeer) {
     EXPECT_EQ(unix_stream.length, 16U + 216U);
 }
 
-TEST(ProxyHeaderV2, ADatagramHeaderIsInvalidOnAStreamListener) {
-    EXPECT_EQ(parse(v2(0x21, 0x12, inet_block())).status, ProxyHeaderStatus::Invalid);
-    EXPECT_EQ(parse(v2(0x21, 0x22, inet6_block())).status, ProxyHeaderStatus::Invalid);
+TEST(ProxyHeaderV2, ADatagramHeaderFallsBackToTheTcpPeer) {
+    // spec 2.2: a receiver that does not support a protocol "automatically falls back to the
+    // UNSPEC mode"; this is a stream listener, so a datagram source is never believed.
+    for (const std::uint8_t fam : {std::uint8_t{0x12}, std::uint8_t{0x22}}) {
+        const ProxyHeaderResult r =
+            parse(v2(0x21, fam, fam == 0x12 ? inet_block() : inet6_block()));
+        ASSERT_EQ(r.status, ProxyHeaderStatus::Complete) << r.reason;
+        EXPECT_EQ(r.source.kind, ProxySource::Kind::Local);
+    }
 }
 
 TEST(ProxyHeaderV2, UnexpectedVersionCommandFamilyOrTransportIsInvalid) {

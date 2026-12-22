@@ -325,7 +325,7 @@ TEST(TlsServer, AWrapperThatFailsDropsTheConnectionAndTheServerCarriesOn) {
 wsrv::ServerBuilder behind_balancer(EchoFactory& factory, wsrv::ITransportWrapper& wrapper) {
     wsrv::ServerBuilder builder = builder_for(factory, &wrapper);
     builder.config().proxy_protocol = true;
-    builder.config().trusted_proxies.push_back(*wsrv::parse_ip_net("127.0.0.0/8"));
+    builder.config().proxy_protocol_from.push_back(*wsrv::parse_ip_net("127.0.0.0/8"));
     return builder;
 }
 

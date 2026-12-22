@@ -285,17 +285,20 @@ void Connection::on_handshake_bytes(MutableByteView chunk) {
 /// limits stricter. @return false if the client was refused (the answer is queued).
 bool Connection::resolve_client() {
     const ServerConfig& config = ctx_.config;
-    const bool proxied = proxied_ != nullptr && proxied_->source.has_value();
-    const Endpoint peer = proxied_ != nullptr ? proxied_->source.value_or(peer_) : peer_;
-    if (proxied && !is_trusted_proxy(config.trusted_proxies, peer)) {
-        client_ = peer;
+    const bool behind_balancer = proxied_ != nullptr;
+    const std::optional<Endpoint> source =
+        behind_balancer ? proxied_->source : std::optional<Endpoint>{};
+    if (source && !is_trusted_proxy(config.trusted_proxies, *source)) {
+        client_ = *source;
         client_slot_ = std::exchange(proxied_->slot, std::nullopt);  // taken when the header came
         return true;
     }
-    if (config.trusted_proxies.empty() || !is_trusted_proxy(config.trusted_proxies, peer)) {
+    if (!behind_balancer && !is_trusted_proxy(config.trusted_proxies, peer_)) {
         return true;  // the accept path already admitted this address, or there are no limits
     }
-    const Endpoint client = forwarded_client().value_or(peer);
+    // Admitted here: a trusted proxy's client, a CDN's client behind the balancer, or the balancer
+    // itself after a header that named nobody (it took no slot at accept, ADR-0045).
+    const Endpoint client = forwarded_client().value_or(source.value_or(peer_));
     if (ctx_.ip_limits != nullptr) {
         const Admission verdict = ctx_.ip_limits->admit(client);
         if (verdict != Admission::Admitted) {

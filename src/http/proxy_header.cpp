@@ -383,7 +383,7 @@ split_fields(std::string_view text) noexcept {
     const unsigned family = at(data, 13) >> 4U;
     const unsigned transport = at(data, 13) & 0x0FU;
     if (transport == kTransportDgram) {
-        return invalid("PROXY v2 datagram header on a stream listener");
+        return complete(total, ProxySource{});  // spec 2.2: unsupported, so UNSPEC: the real peer
     }
     const ByteView block = data.subspan(kV2FixedBytes, total - kV2FixedBytes);
     ProxySource source;

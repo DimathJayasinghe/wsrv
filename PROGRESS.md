@@ -9,7 +9,7 @@ What is done, what is next, open questions and decisions, so a new session can c
 
 ## Done
 
-- **R1, the PROXY protocol v1/v2** (ADR-0045, status Proposed until the owner accepts it). Parser `src/http/proxy_header.*`, transport `src/server/proxy_header_transport.*`, wiring in `Server::on_accept`, `LoopShard::adopt`, `Connection::resolve_client`/`release`, config key in `ServerConfig`, `EmbeddedConfig` and `wsrvd --help`, two counters, two log events, `fuzz_proxy_header`, docs (OPERATIONS 1.2.4, DEPLOYMENT 5, SECURITY_DESIGN T26, EC-N21, EVIDENCE, README, CHANGELOG), lesson 61.
+- **R1, the PROXY protocol v1/v2** (ADR-0045, Accepted 2026-12-22 after a three-lens design review that split the balancer list into `proxy_protocol_from`). Parser `src/http/proxy_header.*`, transport `src/server/proxy_header_transport.*`, wiring in `Server::on_accept`, `LoopShard::adopt`, `Connection::resolve_client`/`release`, config key in `ServerConfig`, `EmbeddedConfig` and `wsrvd --help`, two counters, two log events, `fuzz_proxy_header`, docs (OPERATIONS 1.2.4, DEPLOYMENT 5, SECURITY_DESIGN T26, EC-N21, EVIDENCE, README, CHANGELOG), lesson 61.
   - A review found that a PROXY header naming nobody (LOCAL, UNKNOWN) let the client's own `X-Forwarded-For` be believed (the balancer is a trusted proxy); fixed in `Connection::forwarded_client()`, test written red first.
   - Evidence: full dev suite (GCC 15, ASan+UBSan) 1720 of 1720 (including `php_unit`, which caught that the new root files needed `export-ignore`); clang-tidy (dev image, clang 18, libc++) clean on `wsrv_http`, `wsrv_server`, `wsrv_capi`, `wsrv_wsrvd`; `format-check`, `check-banned`, `check-includes`, `header-check` clean; `fuzz_proxy_header` 33.1 million runs in 121 s, clean; two mutations (drop the bytes behind the header; do not insert the layer) each made the new tests fail.
   - ThreadSanitizer (dev image, clang 18): the new tests and the neighbouring `ClientIpServer`, `IpLimitsServer` and `TlsServer` suites pass with no report. The full TSan suite was not run.
@@ -23,11 +23,12 @@ What is done, what is next, open questions and decisions, so a new session can c
 
 ## Open questions for the owner
 
-- Accept ADR-0045 as written? Two choices in it are worth a look: one `trusted_proxy` list for both the PROXY sender and the forwarded-header sender, and a closed connection (not a 429) when the per-IP limit refuses a client named by the header.
-- Which version carries it: a minor (it adds a key and `WSRV_ABI_VERSION` 1.2) after the release of `develop`'s current contents?
 - Publish the JavaScript client on npm (ROADMAP D4)?
+- PR #141 (close-code metrics, DELIVERY.md, fuzz-long workflow): left out of 1.2.0 by default; merge it for the next release?
 
 ## Decisions made (by the maintainer assistant, open to the owner)
+
+- 2026-12-22: ADR-0045 revised and accepted on the owner's instruction ("the most matching way for our goal"): separate `proxy_protocol_from` (never every address), DGRAM falls back to the TCP peer, the parser's reason in `proxy_header_refused`; the plain-listener 429 and the other follow-ups are ROADMAP R5. 1.2.0 to be released (owner, same day) without PR #141 unless the owner says otherwise.
 
 - 2026-12-22: the work starts from the 2026-12-15 audit roadmap and adds compatibility items; secret scans are out of scope (owner's instruction).
 - 2026-12-22: the PROXY header is read by a transport decorator under TLS (not `MSG_PEEK`), the parser lives in `http/` (sans-I/O, depends on `base` only); see ADR-0045 options.

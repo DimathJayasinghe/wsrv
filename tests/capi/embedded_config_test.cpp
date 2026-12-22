@@ -251,6 +251,20 @@ TEST(EmbeddedConfig, TheProxyProtocolSwitchIsABooleanAndOffByDefault) {  // ADR-
     EXPECT_FALSE(config.server().proxy_protocol);
 }
 
+TEST(EmbeddedConfig, TheBalancersAreTheirOwnRepeatableList) {  // ADR-0045
+    EmbeddedConfig config;
+    EXPECT_TRUE(config.set("proxy_protocol_from", "10.0.0.0/16").has_value());
+    EXPECT_TRUE(config.set("proxy_protocol_from", "2001:db8::/32").has_value());
+    EXPECT_EQ(config.server().proxy_protocol_from.size(), 2U);
+    EXPECT_TRUE(config.server().trusted_proxies.empty()) << "not the forwarded-header list";
+    EXPECT_FALSE(config.set("proxy_protocol_from", "localhost").has_value());
+    for (int i = 2; i < 64; ++i) {
+        ASSERT_TRUE(
+            config.set("proxy_protocol_from", "10.1." + std::to_string(i) + ".0/24").has_value());
+    }
+    EXPECT_FALSE(config.set("proxy_protocol_from", "10.2.0.0/24").has_value()) << "at most 64";
+}
+
 TEST(EmbeddedConfig, AtMostSixtyFourTrustedProxiesAreAccepted) {
     EmbeddedConfig config;
     for (int i = 0; i < 64; ++i) {

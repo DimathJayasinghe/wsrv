@@ -61,9 +61,24 @@ namespace {
     if (!is_token(config.client_ip_header)) {
         return std::unexpected{bad_config("client_ip_header is not a header name (ADR-0029)")};
     }
-    if (config.proxy_protocol && config.trusted_proxies.empty()) {
-        return std::unexpected{
-            bad_config("proxy_protocol needs trusted_proxy: the balancers allowed to send it")};
+    return {};
+}
+
+/// ADR-0045 section 2: the balancers are listed, only with the switch, and never as "everyone".
+[[nodiscard]] Result<void> validate_proxy_protocol(const ServerConfig& config) {
+    if (config.proxy_protocol_from.size() > kMaxTrustedProxies) {
+        return std::unexpected{bad_config("proxy_protocol_from has too many entries (ADR-0045)")};
+    }
+    if (config.proxy_protocol && config.proxy_protocol_from.empty()) {
+        return std::unexpected{bad_config(
+            "proxy_protocol needs proxy_protocol_from: the balancers allowed to send it")};
+    }
+    if (!config.proxy_protocol && !config.proxy_protocol_from.empty()) {
+        return std::unexpected{bad_config("proxy_protocol_from is set but proxy_protocol is off")};
+    }
+    if (std::ranges::any_of(config.proxy_protocol_from, covers_every_address)) {
+        return std::unexpected{bad_config(
+            "proxy_protocol_from must list the balancers, not every address (0.0.0.0/0, ::/0)")};
     }
     return {};
 }
@@ -87,6 +102,9 @@ namespace {
     }
     if (const Result<void> client = validate_client_address(config); !client) {
         return client;
+    }
+    if (const Result<void> proxy = validate_proxy_protocol(config); !proxy) {
+        return proxy;
     }
     if (config.http.max_request_line == 0 || config.http.max_total_bytes == 0 ||
         config.http.max_headers == 0) {
@@ -172,6 +190,10 @@ Result<void> validate(const ServerConfig& config) {
         return deflate;
     }
     return validate(config.session);
+}
+
+bool accept_takes_ip_slot(const ServerConfig& config, const Endpoint& peer) noexcept {
+    return !config.proxy_protocol && !is_trusted_proxy(config.trusted_proxies, peer);
 }
 
 }  // namespace wsrv
