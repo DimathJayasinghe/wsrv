@@ -5,8 +5,10 @@
 #include "server/handshake_decider.hpp"
 #include "server/message_writer.hpp"
 #include "server/pending_gate.hpp"
+#include "server/proxy_header_transport.hpp"
 #include "support/fake_connection_env.hpp"
 #include "support/identity_codecs.hpp"
+#include "support/tcp_client.hpp"
 #include "support/wire.hpp"
 
 #include <gtest/gtest.h>
@@ -635,6 +637,36 @@ TEST_F(ConnectionTest, TheClientAddressIsLoggedWhenTheOperatorAsksForIt) {
     ASSERT_NE(entry, nullptr);
     EXPECT_EQ(entry->peer, wsrv::format_endpoint(wsrv::Endpoint{}));
     EXPECT_FALSE(entry->peer.empty());
+}
+
+TEST_F(ConnectionTest, BehindAPROXYBalancerTheNamedClientIsLoggedBeforeTheUpgrade) {  // ADR-0045
+    // An operator who bans what origin_refused logs must ban the client, not the load balancer.
+    config.log_peer = true;
+    scratch.resize(16 * 1024);
+    auto owned = std::make_unique<FakeTransport>();
+    transport = owned.get();
+    auto proxied = std::make_shared<wsrv::ProxiedClient>();
+    proxied->source = *wsrv::parse_endpoint("203.0.113.7", 40000);
+    conn = std::make_unique<Connection>(7,
+                                        *wsrv::parse_endpoint("10.0.0.1", 5000),
+                                        std::move(owned),
+                                        wsrv::ConnectionContext{host,
+                                                                config,
+                                                                *active_negotiator,
+                                                                factory,
+                                                                wsrv::MutableByteView{scratch},
+                                                                nullptr,
+                                                                nullptr,
+                                                                nullptr,
+                                                                &bank,
+                                                                nullptr,
+                                                                &buffered},
+                                        proxied);
+    ASSERT_TRUE(conn->start().has_value());
+    send_bytes(wsrv::test::TcpClient::upgrade_request("https://evil.example"));
+    const auto* entry = find_event(host.logs, "origin_refused");
+    ASSERT_NE(entry, nullptr);
+    EXPECT_EQ(entry->peer, "203.0.113.7:40000");
 }
 
 TEST_F(ConnectionTest, TheDropPolicyIsNotCountedAsADroppedConnection) {  // nothing was dropped

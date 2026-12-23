@@ -41,7 +41,7 @@ Anything unusable falls back to the **proxy's own address**, so the limits get s
 - The new-connection rate limit now counts the handshakes of that client address, not the accepts of the proxy.
 
 ### 6. What is not here
-PROXY protocol v1/v2 (a later decision; its place in the connection is before the handshake), `Forwarded` (RFC 7239) parsing, and trusting a header on the admin or publish listeners (they do not read client addresses).
+PROXY protocol v1/v2 (a later decision; its place in the connection is before the handshake; decided in [ADR-0045](0045-proxy-protocol.md), where `trusted_proxy` applies only to the source a PROXY header names and the balancers have their own list, `proxy_protocol_from`), `Forwarded` (RFC 7239) parsing, and trusting a header on the admin or publish listeners (they do not read client addresses).
 
 ## Consequences
 + Per-IP limits and the application's view of the client are right behind nginx, Caddy, ALB, Cloudflare and ingress controllers, with the limits left on.

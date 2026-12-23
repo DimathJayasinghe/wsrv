@@ -20,6 +20,9 @@ struct TlsClientOptions {
     int max_version = 0;  // 0 = no limit; TLS1_2_VERSION forces 1.2
     std::string server_name = "localhost";
     std::vector<std::string> alpn = {};
+    /// Bytes sent in clear before the TLS handshake: a PROXY protocol header, as a TCP load
+    /// balancer would put it in front of the ClientHello (ADR-0045).
+    std::string prelude = {};
 };
 
 class TlsClient final : public TcpClient {
@@ -31,6 +34,9 @@ public:
         const timeval limit{5, 0};  // a hung peer fails the test instead of hanging it
         ::setsockopt(raw_fd(), SOL_SOCKET, SO_RCVTIMEO, &limit, sizeof(limit));
         ::setsockopt(raw_fd(), SOL_SOCKET, SO_SNDTIMEO, &limit, sizeof(limit));
+        if (!options.prelude.empty() && !TcpClient::send(as_bytes(options.prelude))) {
+            return;
+        }
         ctx_.reset(SSL_CTX_new(TLS_client_method()));
         SSL_CTX_set_min_proto_version(ctx_.get(), TLS1_2_VERSION);
         SSL_CTX_set_max_proto_version(ctx_.get(), options.max_version);

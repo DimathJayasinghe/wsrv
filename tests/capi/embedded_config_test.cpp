@@ -238,6 +238,33 @@ TEST(EmbeddedConfig, MalformedTrustedProxySettingsAreRefusedAndChangeNothing) {
     EXPECT_EQ(config.server().client_ip_header, "X-Forwarded-For");
 }
 
+TEST(EmbeddedConfig, TheProxyProtocolSwitchIsABooleanAndOffByDefault) {  // ADR-0045
+    EmbeddedConfig config;
+    EXPECT_FALSE(config.server().proxy_protocol);
+    for (const char* bad : {"", "yes", "on", "true "}) {
+        EXPECT_FALSE(config.set("proxy_protocol", bad).has_value()) << "'" << bad << "'";
+    }
+    EXPECT_FALSE(config.server().proxy_protocol) << "a refused value changes nothing";
+    EXPECT_TRUE(config.set("proxy_protocol", "true").has_value());
+    EXPECT_TRUE(config.server().proxy_protocol);
+    EXPECT_TRUE(config.set("proxy_protocol", "0").has_value());
+    EXPECT_FALSE(config.server().proxy_protocol);
+}
+
+TEST(EmbeddedConfig, TheBalancersAreTheirOwnRepeatableList) {  // ADR-0045
+    EmbeddedConfig config;
+    EXPECT_TRUE(config.set("proxy_protocol_from", "10.0.0.0/16").has_value());
+    EXPECT_TRUE(config.set("proxy_protocol_from", "2001:db8::/32").has_value());
+    EXPECT_EQ(config.server().proxy_protocol_from.size(), 2U);
+    EXPECT_TRUE(config.server().trusted_proxies.empty()) << "not the forwarded-header list";
+    EXPECT_FALSE(config.set("proxy_protocol_from", "localhost").has_value());
+    for (int i = 2; i < 64; ++i) {
+        ASSERT_TRUE(
+            config.set("proxy_protocol_from", "10.1." + std::to_string(i) + ".0/24").has_value());
+    }
+    EXPECT_FALSE(config.set("proxy_protocol_from", "10.2.0.0/24").has_value()) << "at most 64";
+}
+
 TEST(EmbeddedConfig, AtMostSixtyFourTrustedProxiesAreAccepted) {
     EmbeddedConfig config;
     for (int i = 0; i < 64; ++i) {

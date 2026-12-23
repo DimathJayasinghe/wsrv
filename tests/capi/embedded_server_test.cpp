@@ -277,6 +277,21 @@ TEST(EmbeddedServer, AnUnusableConfigurationIsReportedByStartWithTheReason) {
     EXPECT_NE((*server)->start_error().find("threads"), std::string::npos);
 }
 
+TEST(EmbeddedServer, TheProxyProtocolWithoutTrustedProxiesIsRefusedAtStartNamingTheKey) {
+    // ADR-0045: a header believed from nobody would close every connection; the keys may come in
+    // any order, so the pair is judged when the server starts.
+    EmbeddedConfig config = base_config();
+    ASSERT_TRUE(config.set("proxy_protocol", "true").has_value());
+    auto server = EmbeddedServer::create(config);
+    ASSERT_TRUE(server.has_value());
+    const Result<void> result = (*server)->start();
+    ASSERT_FALSE(result.has_value());
+    EXPECT_EQ(result.error().code, ErrorCode::InvalidConfig);
+    EXPECT_NE((*server)->start_error().find("proxy_protocol"), std::string::npos)
+        << (*server)->start_error();
+    EXPECT_NE((*server)->start_error().find("proxy_protocol_from"), std::string::npos);
+}
+
 TEST(EmbeddedServer, EventQueueLimitsTooSmallAreRefusedAtCreate) {
     EmbeddedConfig config = base_config();
     ASSERT_TRUE(config.set("event_queue_events", "1").has_value());

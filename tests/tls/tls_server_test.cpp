@@ -2,6 +2,7 @@
 // wss:// end to end: the real Server with TLS on a loopback port, an OpenSSL client over a real
 // socket. ADR-0019 sections 4 and 9; edge cases EC-T01 to EC-T07.
 #include "net/transport_wrapper.hpp"
+#include "server/client_ip.hpp"
 #include "server/server_builder.hpp"
 #include "support/running_server.hpp"
 #include "support/tls_client.hpp"
@@ -314,6 +315,52 @@ TEST(TlsServer, AWrapperThatFailsDropsTheConnectionAndTheServerCarriesOn) {
         EXPECT_TRUE(client.wait_for_eof());
     }
     EXPECT_EQ(wrapper.calls.load(), 3);
+}
+
+// ---- the PROXY protocol under TLS (ADR-0045)
+// ----------------------------------------------------- The balancer's header comes in clear before
+// the ClientHello: it must be read below TLS, or every wss:// connection behind a TCP load balancer
+// fails while the ws:// tests pass.
+
+wsrv::ServerBuilder behind_balancer(EchoFactory& factory, wsrv::ITransportWrapper& wrapper) {
+    wsrv::ServerBuilder builder = builder_for(factory, &wrapper);
+    builder.config().proxy_protocol = true;
+    builder.config().proxy_protocol_from.push_back(*wsrv::parse_ip_net("127.0.0.0/8"));
+    return builder;
+}
+
+TEST(TlsServerProxyProtocol, AVersionOneHeaderBeforeTheClientHelloIsReadBelowTls) {
+    EchoFactory factory;
+    Tls tls;
+    RunningServer running{behind_balancer(factory, *tls.wrapper)};
+    wsrv::test::TlsClientOptions options;
+    options.prelude = "PROXY TCP4 203.0.113.9 192.0.2.1 5000 443\r\n";
+    TlsClient client{running.port(), options};
+    ASSERT_TRUE(client.tls_connected());
+    ASSERT_TRUE(client.upgrade());
+    EXPECT_TRUE(echoes(client, 1000));
+}
+
+TEST(TlsServerProxyProtocol, AVersionTwoHeaderBeforeTheClientHelloIsReadBelowTls) {
+    EchoFactory factory;
+    Tls tls;
+    RunningServer running{behind_balancer(factory, *tls.wrapper)};
+    wsrv::test::TlsClientOptions options;
+    // PROXY TCP over IPv4: 203.0.113.9:5000 -> 192.0.2.1:443, as AWS NLB sends it.
+    options.prelude = std::string{"\r\n\r\n\0\r\nQUIT\n\x21\x11\x00\x0c", 16} +
+                      std::string{"\xcb\x00\x71\x09\xc0\x00\x02\x01\x13\x88\x01\xbb", 12};
+    TlsClient client{running.port(), options};
+    ASSERT_TRUE(client.tls_connected());
+    ASSERT_TRUE(client.upgrade());
+    EXPECT_TRUE(echoes(client, 1000));
+}
+
+TEST(TlsServerProxyProtocol, AClientHelloWithoutAHeaderIsRefused) {
+    EchoFactory factory;
+    Tls tls;
+    RunningServer running{behind_balancer(factory, *tls.wrapper)};
+    TlsClient client{running.port()};
+    EXPECT_FALSE(client.tls_connected());
 }
 
 }  // namespace

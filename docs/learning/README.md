@@ -65,5 +65,6 @@ We teach as we build. Each lesson answers three questions: **What** are we build
 | 58 | [The wake-up that was already spent](58-the-wake-up-that-was-already-spent.md) | 1.1.1 | written |
 | 59 | [Who earns a slot, and a number you cannot trust](59-who-earns-a-slot.md) | next | written |
 | 60 | [A log line a machine can read, and a peer cannot write](60-a-log-line-a-machine-can-read-and-a-peer-cannot-write.md) | next | written |
+| 61 | [The address in front of the handshake](61-the-address-in-front-of-the-handshake.md) | next | written |
 
 Lesson template: *Goal → Background (the problem) → Design (why this way) → Walkthrough (code, small steps) → Tests (what proves it works) → Pitfalls → Exercises.*

@@ -35,6 +35,10 @@ struct IpNet {
 /// zone ids. @return Error{InvalidConfig} for anything else. Thread-affinity: pure, any-thread.
 [[nodiscard]] Result<IpNet> parse_ip_net(std::string_view text);
 
+/// True if `net` matches every IPv6 address (prefix 0) or every IPv4 address (::ffff:0:0/96 or
+/// wider; an IPv4 range is kept in its IPv4-mapped form, so 0.0.0.0/0 is prefix 96). Pure.
+[[nodiscard]] bool covers_every_address(const IpNet& net) noexcept;
+
 /// True if `peer` is inside one of `trusted`. An empty list trusts nobody. Pure, any-thread.
 [[nodiscard]] bool is_trusted_proxy(const std::vector<IpNet>& trusted,
                                     const Endpoint& peer) noexcept;
