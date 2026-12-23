@@ -20,14 +20,13 @@ What is done, what is next, open questions and decisions, so a new session can c
   - A review compared the check with real starts of the same settings and found one gap (a socket directory others can write to passed the check, a start refused it): `UnixListener::check()` now holds steps 1 and 2 of `open()`, and the check calls it.
   - Evidence: 20 new tests (builder 2, embedded 4, daemon 8, `UnixListener::check` 1, `is_loopback` 1, the real binary 4, exit codes and reasons included); full dev suite 1740 of 1740; gates clean; clang-tidy clean on net, server, capi, wsrvd and the `wsrvd` binary.
 
-## Release 1.2.0 (approved by the owner, in progress)
+## Released: 1.2.0 (2026-12-23)
 
-Review fixes are in #142 (`4273ac1`) and #143. Still to do: a release-prep PR with the versions (CMakeLists, `Version.php`), CHANGELOG `[1.2.0]`, UPGRADING "From 1.1.1 to 1.2.0" (new keys, JSON logs, ABI 1.2, `--check-config`), the Kubernetes manifest and OPERATIONS 2.5 example pinned to 1.2.0 (they set `WSRVD_LOG_FORMAT`, which 1.1.1 refuses), a RELEASE.md section; the PHP Echo and interop runs on the final sources; Autobahn plain and wss (needs Docker: since 2026-12-23 Docker runs natively, and this user needs the `docker` group and a rebuilt `wsrv-dev` image); then `v1.2.0-rc.1`, artifact checks, `v1.2.0`. PR #141 stays out unless the owner says otherwise.
+Tag `v1.2.0` on `main` at `ef6f7c1`, reached through `v1.2.0-rc.2` (`rc.1` was stopped by the release's image scan; fixed in #146). Contents: #139, #140, #142, #143, #144, #146. Record and evidence: docs/RELEASE.md section 9. PR #141 is not in it.
 
 ## Next
 
-1. Owner review of ADR-0045, `feat/proxy-protocol` and `feat/check-config`; push and open pull requests against `develop` (the second stacked on the first) when asked.
-2. R2 (fuzz targets for `client_address`, `is_valid_host_header`, `parse_ip_net`), then D3 (`Forwarded`), which shares the parser.
+1. R2 (fuzz targets for `client_address`, `is_valid_host_header`, `parse_ip_net`), then D3 (`Forwarded`), which shares the parser.
 
 ## Open questions for the owner
 
