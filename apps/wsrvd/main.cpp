@@ -23,6 +23,7 @@
 
 #include "capi/embedded_server.hpp"
 #include "wsrvd/embedded_backend.hpp"
+#include "wsrvd/check_config.hpp"
 #include "wsrvd/healthcheck.hpp"
 #include "wsrvd/ipc_server.hpp"
 #include "wsrvd/reload.hpp"
@@ -209,6 +210,26 @@ int health(const wsrv::wsrvd::Startup& startup) {
     return 0;
 }
 
+/// --check-config (ROADMAP D1): everything a start would check, nothing opened. The settings in
+/// use on stdout, one area per line, then what a start would warn about; exit 0. When a start
+/// would fail: the reason on stderr, exit 1, as a failed start does.
+int check(const wsrv::wsrvd::Startup& startup, wsrv::ISyscalls& sys) {
+    if (const std::optional<std::string> reason = wsrv::wsrvd::refusal(startup, sys)) {
+        std::cerr << "wsrvd: the configuration is not usable: " << *reason << '\n';
+        return 1;
+    }
+    std::cout << "wsrvd: the configuration is usable (nothing was opened: ports are bound at start)\n"
+              << wsrv::wsrvd::describe(startup);
+    const std::vector<std::string> warnings = wsrv::wsrvd::config_warnings(startup);
+    if (!warnings.empty()) {
+        std::cout << "warnings:\n";
+        for (const std::string& warning : warnings) {
+            std::cout << "  - " << warning << '\n';
+        }
+    }
+    return 0;
+}
+
 /// --generate-token=FILE (ADR-0038 section 3): a new random token in FILE, mode 0600. The token is
 /// never printed; the path is, so the operator sees what was done and where.
 int generate(const std::string& path, wsrv::ISyscalls& sys) {
@@ -243,6 +264,9 @@ int run(const std::vector<std::string_view>& args, const std::vector<std::string
     }
     if (startup->healthcheck) {
         return health(*startup);
+    }
+    if (startup->check_config) {
+        return check(*startup, sys);
     }
     return serve(*startup, sys);
 }

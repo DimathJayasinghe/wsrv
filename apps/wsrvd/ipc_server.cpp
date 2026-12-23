@@ -55,19 +55,6 @@ constexpr std::uint16_t kCloseServiceRestart = 1012;
 constexpr std::size_t kAnswerReserve = 16384;
 constexpr int kStatusUnavailable = 503;
 
-/// 127.0.0.0/8 or ::1: an address only this machine can reach.
-bool is_loopback(const Endpoint& endpoint) noexcept {
-    if (!endpoint.v6) {
-        return endpoint.address[0] == 127;
-    }
-    for (std::size_t i = 0; i + 1 < endpoint.address.size(); ++i) {
-        if (endpoint.address[i] != 0) {
-            return false;
-        }
-    }
-    return endpoint.address.back() == 1;
-}
-
 Result<IpcListener> open_listener(ISyscalls& sys, const IpcServerConfig& config) {
     if (config.tcp) {
         Result<TcpListener> tcp = TcpListener::open(

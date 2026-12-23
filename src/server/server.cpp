@@ -33,19 +33,6 @@ Server::~Server() = default;
 
 namespace {
 
-/// 127.0.0.0/8 or ::1.
-[[nodiscard]] bool is_loopback(const Endpoint& endpoint) noexcept {
-    if (!endpoint.v6) {
-        return endpoint.address[0] == 127;
-    }
-    for (std::size_t i = 0; i + 1 < endpoint.address.size(); ++i) {
-        if (endpoint.address[i] != 0) {
-            return false;
-        }
-    }
-    return endpoint.address.back() == 1;
-}
-
 /// Descriptors the process needs besides one per connection (ADR-0022): the listener, the
 /// acceptor's EMFILE reserve, the signal descriptor, stdio, log and certificate files, and the
 /// embedding host's own. Generous on purpose: a too-small guess fails at start, a large one costs

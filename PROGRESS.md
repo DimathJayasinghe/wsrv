@@ -5,7 +5,7 @@ What is done, what is next, open questions and decisions, so a new session can c
 ## State (2026-12-22)
 
 - **Base:** `develop` at `328e5ac` (PRs #139 and #140 merged there; `main` is behind it). PR #141 (`feat/audit-followups`, close-code metrics, DELIVERY.md, fuzz-long workflow) is open against `develop` and independent of the work below; expect small conflicts in `src/base/metrics.hpp`, `CHANGELOG.md` and `docs/OPERATIONS.md` when both land.
-- **Branch:** `feat/proxy-protocol` (local only, not pushed).
+- **Branches** (local only, not pushed): `feat/proxy-protocol` (R1), and `feat/check-config` (D1) stacked on it.
 
 ## Done
 
@@ -13,19 +13,21 @@ What is done, what is next, open questions and decisions, so a new session can c
   - A review found that a PROXY header naming nobody (LOCAL, UNKNOWN) let the client's own `X-Forwarded-For` be believed (the balancer is a trusted proxy); fixed in `Connection::forwarded_client()`, test written red first.
   - Evidence: full dev suite (GCC 15, ASan+UBSan) 1720 of 1720 (including `php_unit`, which caught that the new root files needed `export-ignore`); clang-tidy (dev image, clang 18, libc++) clean on `wsrv_http`, `wsrv_server`, `wsrv_capi`, `wsrv_wsrvd`; `format-check`, `check-banned`, `check-includes`, `header-check` clean; `fuzz_proxy_header` 33.1 million runs in 121 s, clean; two mutations (drop the bytes behind the header; do not insert the layer) each made the new tests fail.
   - ThreadSanitizer (dev image, clang 18): the new tests and the neighbouring `ClientIpServer`, `IpLimitsServer` and `TlsServer` suites pass with no report. The full TSan suite was not run.
-  - Not run: the full TSan suite, the release (LTO) preset, the PHP and JS suites on their own CI images, Autobahn (the change is off by default and does not touch the protocol path; Autobahn is still worth a run before a release).
+  - CI parity in the dev image at the R1 commit (clang 18 and GCC 14 as in CI): `dev-clang` 1717 of 1718, `release` (LTO) 1720 of 1721, `tsan` 1716 of 1717. The one failure in each is `php_unit` refusing a skipped test: run from a `git worktree`, `.git` is a file and PackageTest skips with "not a git checkout"; in a normal checkout it passes. These presets were not re-run with D1 on top (D1's libraries were compiled by clang 18 with libc++ under clang-tidy; its tests ran with GCC 15 only).
+  - Not run: the JS suite on Node in the dev image (no Node there; it passes natively), Autobahn (the change is off by default and does not touch the protocol path; worth a run before a release).
 
-## Paused (2026-12-22, owner asked to pause)
+- **D1, `wsrvd --check-config`** (ROADMAP section 2). `ServerBuilder::check()` (shares `resolved_config()` with `build()`), `EmbeddedServer::check()` (shares `configure()` with `build_server()`), `apps/wsrvd/check_config.*` (`describe`, `config_warnings`), the mode in `main.cpp`, `is_loopback` moved to `net/endpoint` (the two private copies in `server.cpp` and `ipc_server.cpp` removed), docs (OPERATIONS 7, DEPLOYMENT 3, CHANGELOG), lesson 62.
+  - A review compared the check with real starts of the same settings and found one gap (a socket directory others can write to passed the check, a start refused it): `UnixListener::check()` now holds steps 1 and 2 of `open()`, and the check calls it.
+  - Evidence: 20 new tests (builder 2, embedded 4, daemon 8, `UnixListener::check` 1, `is_loopback` 1, the real binary 4, exit codes and reasons included); full dev suite 1740 of 1740; gates clean; clang-tidy clean on net, server, capi, wsrvd and the `wsrvd` binary.
 
-Uncommitted on `feat/proxy-protocol`: fixes from the pre-release review (log lines before the upgrade name the client the PROXY header named, the header-time `ip_limit` line carries the client with `log_peer`, stale comments in `proxy_header.hpp` and `metrics.hpp`, the PROXY threat row renumbered T28 with EVIDENCE at 28 rows, ABI 1.2 notes list all five new keys, the healthcheck caveat in OPERATIONS 1.2.4, a new `ConnectionTest` for the logged peer). Full suite 1724 of 1724; **one clang-tidy error left**: `connection.cpp:1077` unchecked optional access in `Connection::log` (rewrite the `unresolved` choice with `value_or`). Then: commit, push #142, rebase `feat/check-config` (#143) and do its two fixes (`UnixListener::check` also runs the read-only `lstat` part of `clear_stale`: a file or directory at the socket path; a `--check-config` warning for a PROXY listener without `admin_port`), push with `--force-with-lease`.
+## Release 1.2.0 (approved by the owner, in progress)
 
-Release 1.2.0 (approved by the owner, not started): a release-prep PR with the versions (CMakeLists, `Version.php`), CHANGELOG `[1.2.0]`, UPGRADING "From 1.1.1 to 1.2.0" (new keys, JSON logs, ABI 1.2, `--check-config`), the Kubernetes manifest and OPERATIONS 2.5 example pinned to 1.2.0 (they set `WSRVD_LOG_FORMAT`, which 1.1.1 refuses), a RELEASE.md section; the PHP Echo and interop runs on the final sources; Autobahn plain and wss; then `v1.2.0-rc.1`, artifact checks, `v1.2.0`. PR #141 stays out unless the owner says otherwise.
+Review fixes are in #142 (`4273ac1`) and #143. Still to do: a release-prep PR with the versions (CMakeLists, `Version.php`), CHANGELOG `[1.2.0]`, UPGRADING "From 1.1.1 to 1.2.0" (new keys, JSON logs, ABI 1.2, `--check-config`), the Kubernetes manifest and OPERATIONS 2.5 example pinned to 1.2.0 (they set `WSRVD_LOG_FORMAT`, which 1.1.1 refuses), a RELEASE.md section; the PHP Echo and interop runs on the final sources; Autobahn plain and wss (needs Docker: since 2026-12-23 Docker runs natively, and this user needs the `docker` group and a rebuilt `wsrv-dev` image); then `v1.2.0-rc.1`, artifact checks, `v1.2.0`. PR #141 stays out unless the owner says otherwise.
 
 ## Next
 
-1. Owner review of ADR-0045 and of `feat/proxy-protocol`; push and open a pull request against `develop` when asked.
-2. **D1 `wsrvd --check-config`** (ROADMAP section 2).
-3. R2 (fuzz targets for `client_address`, `is_valid_host_header`, `parse_ip_net`), then D3 (`Forwarded`), which shares the parser.
+1. Owner review of ADR-0045, `feat/proxy-protocol` and `feat/check-config`; push and open pull requests against `develop` (the second stacked on the first) when asked.
+2. R2 (fuzz targets for `client_address`, `is_valid_host_header`, `parse_ip_net`), then D3 (`Forwarded`), which shares the parser.
 
 ## Open questions for the owner
 

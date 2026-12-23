@@ -28,6 +28,10 @@ struct Endpoint {
 /// @return Error{InvalidArgument} for anything else. Thread-affinity: pure, any-thread.
 [[nodiscard]] Result<Endpoint> parse_endpoint(std::string_view ip, std::uint16_t port);
 
+/// 127.0.0.0/8 or ::1: an address only this machine can reach (the exposure warnings of the admin,
+/// publish and TCP IPC listeners, and `wsrvd --check-config`). Thread-affinity: pure, any-thread.
+[[nodiscard]] bool is_loopback(const Endpoint& endpoint) noexcept;
+
 /// "1.2.3.4:80" or "[::1]:80". Thread-affinity: pure, any-thread.
 [[nodiscard]] std::string format_endpoint(const Endpoint& endpoint);
 

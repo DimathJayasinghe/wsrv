@@ -34,10 +34,10 @@ Order: security, then hardening of what exists, then developer experience, then 
 
 ## 2. Compatibility and developer experience
 
-### D1. `wsrvd --check-config` — **next**
+### D1. `wsrvd --check-config` — **done on `feat/check-config`** (stacked on `feat/proxy-protocol`)
 - **Problem:** settings come from the environment, then `--config`, then flags; a newcomer cannot see the result, and a mistake shows up only as a failed start or a refused browser.
 - **Approach:** a mode that loads exactly what a start would (environment, files, flags, token files' presence and mode), validates it, prints the effective settings one per line with secrets shown as `<set>`, prints the warnings a start would log (plaintext ports, missing `allow_origin`), and exits 0 or 2 without opening a socket.
-- **Acceptance:** the same input that fails a start fails the check with the same message; no secret value is ever printed; usable in CI and in a container (`docker run ... wsrvd --check-config`). **Tests:** startup tests for every layer and for secret redaction. **Size:** S. **API:** additive flag.
+- **Acceptance:** the same input that fails a start fails the check with the same message; no secret value is ever printed; usable in CI and in a container (`docker run ... wsrvd --check-config`). **Tests:** startup tests for every layer and for secret redaction. **Size:** M (it needed `ServerBuilder::check()` and `EmbeddedServer::check()` so the check shares the start's judgement instead of copying it). **API:** additive flag and two additive C++ methods; exit codes 0 and 1 as a start.
 
 ### D2. Laravel 11, 12 and 13 in CI
 - **Problem:** `composer.json` says "Laravel 11 or newer"; only Laravel 13 was tried, by hand, and none runs in CI.
@@ -46,7 +46,7 @@ Order: security, then hardening of what exists, then developer experience, then 
 
 ### D3. The `Forwarded` header (RFC 7239)
 - **Problem:** the standard header is documented as "not yet"; some proxies send only it.
-- **Approach:** a `client_ip_header = Forwarded` mode in `client_ip`, reading `for=` with the same rightmost-untrusted rule and the same caps; quoted IPv6 and obfuscated identifiers refused (fail safe to the proxy address).
+- **Approach:** a `client_ip_header = Forwarded` mode in `client_ip`, reading the `for=` parameter (RFC 7239 section 4) with the same rightmost-untrusted rule and the same caps. An IPv6 node is always a quoted, bracketed string (`for="[2001:db8::1]"`, `for="[2001:db8::1]:4711"`; section 6, because `:` and `[ ]` are not token characters), so quoted values must be parsed, not refused; obfuscated identifiers (`_hidden`, section 6.3) and `unknown` fail safe to the proxy address.
 - **Acceptance:** RFC 7239 section 4 examples in unit tests; fuzzed with R2. **Size:** S. **API:** additive value.
 
 ### D4. The JavaScript client on npm (owner decision)

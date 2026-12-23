@@ -23,6 +23,9 @@ struct Startup {
     bool help = false;  ///< --help was given: print usage() and exit, config is incomplete
     /// --healthcheck was given: probe the running daemon and exit; no token file is read.
     bool healthcheck = false;
+    /// --check-config was given: everything a start reads is read and checked (token files
+    /// included), then the effective settings are printed and the daemon exits (ROADMAP D1).
+    bool check_config = false;
     /// --generate-token=FILE was given: write a new token to FILE and exit. No configuration, no
     /// other argument, no secret is read (ADR-0038 section 3).
     std::string generate_token;
@@ -35,6 +38,7 @@ struct Startup {
 /// override the environment:
 ///   --help                 print usage
 ///   --healthcheck          probe the running daemon (see healthcheck.hpp)
+///   --check-config         read and check everything a start would, print it, exit
 ///   --generate-token=FILE  write a new IPC token to FILE (mode 0600, never overwritten); alone
 ///   --config=FILE          read key = value lines from FILE
 ///   --key=value            any config key; dashes mean underscores

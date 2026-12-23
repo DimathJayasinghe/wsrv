@@ -116,7 +116,16 @@ public:
     /// @throws ConfigError with the offending field or the startup failure in the message.
     [[nodiscard]] std::unique_ptr<Server> build() const;
 
+    /// The judgement build() makes about the settings, without making the server: no socket, no
+    /// thread, no descriptor (`wsrvd --check-config`, ROADMAP D1). Not checked: whether the ports
+    /// can be bound and whether the descriptor limit is high enough (those need the real start).
+    /// @throws ConfigError, as build() does, naming the setting.
+    void check() const;
+
 private:
+    /// The configuration with the listen, admin and publish addresses parsed and the deflate
+    /// policy applied. @throws ConfigError for an address that is not a literal.
+    [[nodiscard]] ServerConfig resolved_config() const;
     ServerConfig config_;
     ServerDeps deps_;
     std::optional<DeflateOptions> deflate_;  ///< applied by build(), after config() was copied

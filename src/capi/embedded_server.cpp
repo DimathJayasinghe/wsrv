@@ -333,6 +333,11 @@ std::string EmbeddedServer::tls_detail() const {
 /// ConfigError (a setting that cannot work) or std::bad_alloc.
 std::unique_ptr<Server> EmbeddedServer::build_server() {
     ServerBuilder builder;
+    configure(builder);
+    return builder.build();
+}
+
+void EmbeddedServer::configure(ServerBuilder& builder) {
     config_.apply_to(builder);
     if (!config_.first_connection_id_set()) {
         builder.config().first_connection_id = random_first_connection_id(logger_);  // ADR-0044
@@ -351,7 +356,33 @@ std::unique_ptr<Server> EmbeddedServer::build_server() {
         builder.transport_wrapper(*tls_->wrapper);
     }
 #endif
-    return builder.build();
+}
+
+Result<void> EmbeddedServer::check() {
+    if (const Result<void> same = check_process(); !same) {
+        return same;
+    }
+    if (started_.load()) {
+        return fail(ErrorCode::InvalidArgument, "embedded server: already started");
+    }
+    if (const Result<void> publish = prepare_publish(); !publish) {
+        return publish;
+    }
+    if (const Result<void> secured = prepare_tls(); !secured) {
+        return secured;
+    }
+    try {
+        ServerBuilder builder;
+        configure(builder);
+        builder.check();
+    } catch (const ConfigError& error) {
+        start_error_ = error.what();  // the field or address, as start() would report it
+        return fail(error.code(), "embedded server: check");
+    } catch (const std::bad_alloc&) {
+        start_error_ = "out of memory";
+        return fail(ErrorCode::ResourceExhausted, "embedded server: out of memory");
+    }
+    return {};
 }
 
 /// Runs on the I/O thread for the whole life of the server: the loops belong to the thread that

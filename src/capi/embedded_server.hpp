@@ -66,6 +66,13 @@ public:
     /// Error{InvalidConfig}, or another startup error; start_error() then explains it.
     [[nodiscard]] Result<void> start();
 
+    /// Everything start() checks before it opens a socket or starts a thread, for a server that
+    /// will not be started (`wsrvd --check-config`, ROADMAP D1): the publish settings, the TLS
+    /// files (loaded, then kept only by this object), and the server's judgement of the settings
+    /// (ServerBuilder::check). Not checked: binding the ports and the descriptor limit.
+    /// @return the error start() would return for a bad setting; start_error() then explains it.
+    [[nodiscard]] Result<void> check();
+
     /// Begin a graceful shutdown. Fine before start, after the end, and more than once.
     [[nodiscard]] Result<void> stop();
 
@@ -162,6 +169,8 @@ private:
 
     void io_thread_main(std::promise<Started>& ready);
     [[nodiscard]] std::unique_ptr<Server> build_server();
+    /// The builder build_server() builds from: every setting, the publish sources, the hooks.
+    void configure(ServerBuilder& builder);
     /// Load the certificate when TLS was asked for. Runs in start(), before the thread exists, so
     /// a bad setup is reported by start() and nothing is listening yet.
     [[nodiscard]] Result<void> prepare_tls();

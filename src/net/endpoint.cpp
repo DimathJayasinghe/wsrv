@@ -39,6 +39,18 @@ Result<Endpoint> parse_endpoint(std::string_view ip, std::uint16_t port) {
     return endpoint;
 }
 
+bool is_loopback(const Endpoint& endpoint) noexcept {
+    if (!endpoint.v6) {
+        return endpoint.address[0] == 127;
+    }
+    for (std::size_t i = 0; i + 1 < endpoint.address.size(); ++i) {
+        if (endpoint.address[i] != 0) {
+            return false;
+        }
+    }
+    return endpoint.address.back() == 1;
+}
+
 std::string format_endpoint(const Endpoint& endpoint) {
     std::array<char, INET6_ADDRSTRLEN> text{};
     if (endpoint.v6) {

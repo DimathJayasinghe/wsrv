@@ -46,6 +46,12 @@ public:
     [[nodiscard]] static Result<UnixListener> open(ISyscalls& sys,
                                                    const UnixListenerConfig& config);
 
+    /// What open() checks before it binds, without touching anything (`wsrvd --check-config`):
+    /// the path, the directory, and what already sits at the path (a file, a directory or another
+    /// user's socket is refused). A socket of ours is not probed: open() would connect to it and
+    /// remove it if stale, so whether it is live is left to the start. @return open()'s error.
+    [[nodiscard]] static Result<void> check(ISyscalls& sys, const std::string& path);
+
     UnixListener(UnixListener&& other) noexcept;
     UnixListener& operator=(UnixListener&& other) noexcept;
     UnixListener(const UnixListener&) = delete;

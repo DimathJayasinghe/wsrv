@@ -100,6 +100,26 @@ wsrv_add_test(NAME wsrvd_token_file_test SOURCES wsrvd/token_file_test.cpp LINK 
 wsrv_add_test(NAME wsrvd_ipc_server_test SOURCES wsrvd/ipc_server_test.cpp LINK wsrv::wsrvd)
 wsrv_add_test(NAME wsrvd_startup_test SOURCES wsrvd/startup_test.cpp LINK wsrv::wsrvd)
 wsrv_add_test(NAME wsrvd_healthcheck_test SOURCES wsrvd/healthcheck_test.cpp LINK wsrv::wsrvd)
+wsrv_add_test(NAME wsrvd_check_config_test SOURCES wsrvd/check_config_test.cpp LINK wsrv::wsrvd)
+# `wsrvd --check-config` end to end (ROADMAP D1): exit 0 and the settings for a usable configuration,
+# exit 1 and the reason for one a start would refuse. The socket directory is a fresh private one
+# (mktemp -d is mode 0700), as a start requires; port 1 would need privileges to bind: the check must
+# not bind.
+set(_wsrvd_check "d=$(mktemp -d) && \"$<TARGET_FILE:wsrvd>\" --check-config --ipc-socket=$d/ipc.sock")
+add_test(NAME wsrvd_check_config_usable
+    COMMAND sh -c "${_wsrvd_check} --listen-port=1 --allow-origin=https://app.example.com; rc=$?; rmdir \"$d\"; exit $rc")
+set_tests_properties(wsrvd_check_config_usable PROPERTIES
+    PASS_REGULAR_EXPRESSION "the configuration is usable.*allow_origin https://app.example.com")
+# A pass expression makes ctest ignore the exit code; this twin checks that it is 0.
+add_test(NAME wsrvd_check_config_usable_exit_code
+    COMMAND sh -c "${_wsrvd_check} --listen-port=1 --allow-origin=https://app.example.com; rc=$?; rmdir \"$d\"; exit $rc")
+add_test(NAME wsrvd_check_config_unusable
+    COMMAND sh -c "${_wsrvd_check} --proxy-protocol=true; rc=$?; rmdir \"$d\"; exit $rc")
+set_tests_properties(wsrvd_check_config_unusable PROPERTIES WILL_FAIL TRUE)
+add_test(NAME wsrvd_check_config_unusable_reason
+    COMMAND sh -c "${_wsrvd_check} --proxy-protocol=true 2>&1; rmdir \"$d\"")
+set_tests_properties(wsrvd_check_config_unusable_reason PROPERTIES
+    PASS_REGULAR_EXPRESSION "not usable: .*proxy_protocol needs proxy_protocol_from")
 wsrv_add_test(NAME wsrvd_event_convert_test SOURCES wsrvd/event_convert_test.cpp LINK wsrv::wsrvd)
 wsrv_add_test(NAME wsrvd_relay_test SOURCES wsrvd/relay_test.cpp LINK wsrv::wsrvd)
 wsrv_add_test(NAME wsrvd_reload_test SOURCES wsrvd/reload_test.cpp LINK wsrv::wsrvd)
