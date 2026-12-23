@@ -155,11 +155,15 @@ Result<void> LoopShard::on_proxy_header(const ProxyHeaderResult& header,
     const Admission verdict = shared_.ip_limits->admit(*proxied.source);
     if (verdict != Admission::Admitted) {
         bank_.add(refusal_metric(verdict));
+        std::string peer;  // the client the header named, only with log_peer (ADR-0037 section 4)
+        if (shared_.config.log_peer) {
+            peer = format_endpoint(*proxied.source);
+        }
         host_->log(LogRecord{LogLevel::Warn,
                              "ip_limit",
                              "per-IP limit reached behind a PROXY balancer, closing the connection",
                              id,
-                             {}});
+                             peer});
         return fail(ErrorCode::ConnectionClosed, "per-IP limit reached");
     }
     proxied.slot = proxied.source;

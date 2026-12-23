@@ -36,7 +36,7 @@ extern "C" {
 
 /* (major << 16) | minor. Compare the major with the one you compiled against. From 1.0 the major
  * changes only with wsrv 2.0 and a minor only adds (ADR-0016 amendment A4). */
-#define WSRV_ABI_VERSION ((1u << 16) | 2u) /* 1.2: the key proxy_protocol (ADR-0045) */
+#define WSRV_ABI_VERSION ((1u << 16) | 2u) /* 1.2: the keys proxy_protocol, proxy_protocol_from (ADR-0045), log_format, log_stream (ADR-0037 A1), first_connection_id (ADR-0044) */
 WSRV_API uint32_t wsrv_abi_version(void);
 
 typedef enum wsrv_status {

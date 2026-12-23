@@ -1071,7 +1071,12 @@ void Connection::log(LogLevel level, std::string_view event, std::string_view me
     std::string peer;
     if (ctx_.config.log_peer) {
         try {
-            peer = format_endpoint(client_);
+            // Behind a PROXY balancer the header names the client before the upgrade is
+            // resolved (ADR-0045): log it, not the balancer (an operator may ban what is logged).
+            const Endpoint shown = (proxied_ != nullptr && client_ == peer_)
+                                       ? proxied_->source.value_or(client_)
+                                       : client_;
+            peer = format_endpoint(shown);
         } catch (const std::exception&) {  // NOLINT(bugprone-empty-catch): a log line is optional
         }
     }

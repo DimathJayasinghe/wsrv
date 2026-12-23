@@ -61,7 +61,7 @@ struct ProxyHeaderResult {
 /// zeros, a bare CR or LF is invalid). Version 2: version nibble 2, command LOCAL or PROXY, family
 /// 0..3, transport 0..2, `16 + len` at most kMaxProxyHeaderBytes, an address block long enough for
 /// the family, and TLVs that each fit inside `len` (walked, not interpreted; CRC32c not verified).
-/// A PROXY header with the DGRAM transport is Invalid: this is a stream listener.
+/// A PROXY header with the DGRAM transport falls back to the TCP peer (spec 2.2, "UNSPEC mode").
 ///
 /// Thread-affinity: pure, any-thread. Never allocates, never throws.
 [[nodiscard]] ProxyHeaderResult parse_proxy_header(ByteView data) noexcept;
