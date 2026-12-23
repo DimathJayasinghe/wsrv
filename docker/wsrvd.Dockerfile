@@ -42,7 +42,10 @@ LABEL org.opencontainers.image.title="wsrvd" \
       org.opencontainers.image.revision="${REVISION}"
 
 # Only the shared libraries the binary links against: no compiler, no shell tools beyond the base image.
-RUN apt-get update && apt-get install -y --no-install-recommends libssl3t64 zlib1g libstdc++6 \
+# The base image's own packages get their security updates first: the release scan (ADR-0033) stops on any
+# fixable HIGH or CRITICAL finding, and the pinned base image lags behind the archive between its rebuilds.
+RUN apt-get update && apt-get upgrade -y --no-install-recommends \
+ && apt-get install -y --no-install-recommends libssl3t64 zlib1g libstdc++6 \
     && rm -rf /var/lib/apt/lists/* \
  && (userdel -r ubuntu 2>/dev/null || true) \
  && groupadd --gid 10001 wsrv \
