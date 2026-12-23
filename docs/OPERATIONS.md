@@ -241,7 +241,7 @@ What a log collector (Fluent Bit, Vector, Promtail, the Datadog agent, CloudWatc
 ```yaml
 services:
   wsrvd:
-    image: ghcr.io/dimathjayasinghe/wsrvd:1.1.1
+    image: ghcr.io/dimathjayasinghe/wsrvd:1.2.0
     environment:
       WSRVD_LOG_FORMAT: json
       WSRVD_LOG_STREAM: stdout
@@ -257,7 +257,7 @@ ADR-0023. Counters live in one bank per loop (relaxed atomics, no lock) and are 
 | Metric | Type | Status |
 |---|---|---|
 | `wsrv_connections_current` | gauge | done |
-| `wsrv_ipc_application_connected` | gauge | done (the release after 1.1.1, ADR-0044), `wsrvd` only, experimental: 1 from the moment an application's HELLO is accepted until its link ends, else 0. Alert on `== 0` for longer than your worker's restart takes (a crashed or stuck PHP worker is otherwise invisible to every probe) |
+| `wsrv_ipc_application_connected` | gauge | done (1.2.0, ADR-0044), `wsrvd` only, experimental: 1 from the moment an application's HELLO is accepted until its link ends, else 0. Alert on `== 0` for longer than your worker's restart takes (a crashed or stuck PHP worker is otherwise invisible to every probe) |
 | `wsrv_buffered_bytes` | gauge | done: bytes the connections hold in partial inbound messages and outbound queues (section 1.2.3, ADR-0040) |
 | `wsrv_connections_total{result}` | counter | done: `accepted`, `rejected_global_cap` (also a loop too overloaded to take a client), `rejected_ip_connections`, `rejected_ip_rate`, `rejected_ip_table`, `rejected_buffer_budget`, `rejected_proxy_untrusted` and `rejected_proxy_header` (a `proxy_protocol` port, section 1.2.4), `handshake_failed` |
 | `wsrv_messages_total{direction,type}` | counter | done: `in`/`out` x `text`/`binary` (a streamed message counts when it starts) |

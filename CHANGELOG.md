@@ -6,6 +6,10 @@ Known gaps are listed in [docs/RELEASE.md](docs/RELEASE.md). `0.1.0-rc.1` and `0
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-23
+
+Reached through `1.2.0-rc.1`; the final tag has the same sources. Upgrade notes: [docs/UPGRADING.md](docs/UPGRADING.md).
+
 ### Security
 - **A full publish or admin port no longer lets silent clients starve it** (ADR-0044, audit finding F2). Both listeners served a fixed number of clients (16 and 8) and closed the newcomer when full, so that many connections that send nothing (no credential is needed to do that) kept every real publisher and every `/healthz` probe out for as long as they reconnected: in a local repro 48 of 48 authenticated publishes failed, and a liveness probe that fails restarts a healthy server. A full port now closes its oldest client that has not finished its head to make room; a publisher past the token check is never closed for a newcomer. Reachable only where the port is: both listen on loopback by default.
 - **`toOthers()` honours only a socket id the gateway made** (ADR-0044, audit finding F1). The `X-Socket-ID` header is written by the browser and the connection number in it is a small counter, so any signed-in user could hide the broadcasts they cause from another user by naming that user's connection. The second number of the socket id now carries a 12-bit salt and a 21-bit HMAC tag made with the app secret, and the broadcaster ignores an id whose tag is wrong. Upgrade the worker before Laravel ([docs/UPGRADING.md](docs/UPGRADING.md)).
