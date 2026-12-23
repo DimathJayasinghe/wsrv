@@ -2,14 +2,25 @@
 
 What to do when you move from one release to the next. The full list of changes is in [CHANGELOG.md](../CHANGELOG.md); this page is only what can break or needs a decision.
 
-## From 1.1.1 to the next release (the independent audit, ADR-0044)
+## From 1.1.1 to 1.2.0
 
-No setting is required and no protocol field or API moved. Four things to know:
+No setting is required and no protocol field, C function or PHP method was removed or changed: the IPC protocol is still 0.3 and the C ABI goes from 1.1 to 1.2 (new configuration keys only). Upgrade the daemon first, then the PHP package. Four things to know from the independent audit (ADR-0044), then what is new and off by default:
 
 1. **Upgrade the worker before Laravel.** The gateway (`php artisan wsrv:echo`, or `Gateway::forWorker`) now puts a tag in the second number of every socket id it gives a browser, and the Laravel broadcaster (`broadcast(...)->toOthers()`) only honours an id that carries the right tag. With the new gateway and the old broadcaster nothing changes. With the old gateway and the new broadcaster `toOthers()` does not leave the sender out (the event reaches everyone, the sender included) until the worker is upgraded. Browsers connected before the worker restarted keep their old ids until they reconnect.
 2. **Connection numbers are large now.** Each daemon run starts numbering connections at a random point in [1, 2^40], so a number is not handed out again by the next run (a signature, a log line or a socket id that names it cannot meet a different connection). `conn=` in the logs and the connection id your application sees are numbers of up to 13 digits instead of 1, 2, 3. Nothing documented promised small ones; if a test or a script does, set `first_connection_id = 1` (`WSRVD_FIRST_CONNECTION_ID=1`). Do not set it in production.
 3. **The admin and publish ports make room for a newcomer** instead of always refusing it (ADR-0044): a flood of idle connections can no longer keep `/healthz` or a real publisher out. Nothing to do; a monitor that relied on "the ninth connection to the admin port is closed" will see it served instead.
 4. **New and off by default:** `ready_requires_application` (with `admin_port`): `/readyz` is 503 while no application is connected; and the gauge `wsrv_ipc_application_connected` on `/metrics`. See [DEPLOYMENT.md](DEPLOYMENT.md) section 3 for when to turn the setting on.
+
+New and off by default (each changes nothing until you set it):
+
+| Setting or command | What it does | Read |
+|---|---|---|
+| `proxy_protocol`, `proxy_protocol_from` | Behind a TCP load balancer (AWS NLB, HAProxy, nginx `stream`), read the PROXY v1/v2 header so the per-IP limits and your application see the client; required from the listed balancers only (ADR-0045) | OPERATIONS 1.2.4 |
+| `log_format = json`, `log_stream = stdout` | One JSON object per log line, on stdout, for a container's log collector (ADR-0037 A1). The reference Kubernetes manifest now sets `json` | OPERATIONS 2.5 |
+| `wsrvd --check-config` | Print the settings a start would use (secrets as `<set>`) and what it would warn about, open nothing, exit 0 or 1 | OPERATIONS 7 |
+| `first_connection_id` | Pin the first connection number (tests only) | item 2 above |
+
+A configuration written for 1.2.0 does not start a 1.1.x daemon if it uses one of these keys: the older daemon refuses an unknown key (and an unknown `WSRVD_*` variable). Roll back the configuration together with the daemon.
 
 ## From 1.1.0 to 1.1.1
 
