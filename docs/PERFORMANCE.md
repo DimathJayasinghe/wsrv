@@ -36,6 +36,14 @@ Linux (the dev container runs in a VM), GCC Release with LTO. Two rounds of 6 s 
 About 1.0 : 1.5 : 1.5 : 2.4 in throughput. A first run with 16 client threads gave the same shape
 (272 k, 366 k, 362 k, 550 k).
 
+Reproduced on 2026-12-15 (independent audit, same laptop model, 3 runs of 6 s each, GCC Release with LTO, the
+harness fixed to switch the per-address limits off, which it had not been since M10): 1 loop 275 000 to 283 000
+round trips per second (p50 0.84 ms, p99 1.8 ms), 2 loops 280 000 to 390 000, 4 loops 319 000 to 369 000. One loop is
+about 15 to 20 percent above the 2026-10-30 figures (the later wake-up and system-call work, ADR-0035 and 0036);
+2 and 4 loops are within the noise of them, and **4 loops are still no better than 2** (the unexplained point below).
+The 1000-subscriber fan-out of the table further down reproduced: 1 loop 210 000 to 238 000 deliveries per second
+(round p50 3.9 to 4.5 ms, p99 9.8 to 10.8 ms), 4 loops 399 000 to 505 000 (p50 2.0 to 2.5 ms, p99 3.7 to 5.3 ms).
+
 ## What this does not show
 
 - **Client and server share the machine.** The 32 blocking client threads compete with the loops

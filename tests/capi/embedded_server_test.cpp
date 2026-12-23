@@ -10,6 +10,7 @@
 #include <cstddef>
 #include <memory>
 #include <optional>
+#include <set>
 #include <string>
 #include <thread>
 #include <vector>
@@ -57,6 +58,38 @@ TEST(EmbeddedServerLogging, StartingWritesOneListeningLineWithTheActualPort) {
     EXPECT_NE(text.find("port " + std::to_string(server->port()) + "\""), std::string::npos)
         << text;
     EXPECT_EQ(text.rfind("ts=", 0), 0U) << "the line starts with its timestamp";
+}
+
+// ADR-0037 amendment A1: for a container. JSON is what a log collector parses without a custom
+// pattern; stdout is where one that colours stderr as an error does not look for errors.
+TEST(EmbeddedServerLogging, JsonOnStdoutIsOneObjectPerLineAndStderrStaysQuiet) {
+    StderrCapture err;
+    StdoutCapture out;
+    EmbeddedConfig config = base_config();
+    ASSERT_TRUE(config.set("log_format", "json").has_value());
+    ASSERT_TRUE(config.set("log_stream", "stdout").has_value());
+    auto server = started(config);
+    const std::string text = out.wait_for("\"event\":\"listening\"");
+    const std::string quiet = err.take();
+    out.restore();
+    err.restore();
+    EXPECT_EQ(text.rfind("{\"ts\":\"", 0), 0U) << text;
+    EXPECT_NE(text.find("\"level\":\"info\",\"event\":\"listening\",\"msg\":\""), std::string::npos)
+        << text;
+    EXPECT_EQ(text.back(), '\n');
+    EXPECT_EQ(quiet, "") << "nothing went to stderr";
+}
+
+TEST(EmbeddedServerLogging, TheDefaultIsStillTheKeyValueLineOnStderr) {
+    StderrCapture err;
+    StdoutCapture out;
+    auto server = started();
+    const std::string text = err.wait_for("event=listening");
+    const std::string quiet = out.take();
+    out.restore();
+    err.restore();
+    EXPECT_EQ(text.rfind("ts=", 0), 0U) << text;
+    EXPECT_EQ(quiet, "") << "a 1.1 deployment's collector sees exactly what it saw";
 }
 
 // The log goes to the descriptor that was stderr when the server was created, by a private copy,
@@ -174,6 +207,45 @@ TEST(EmbeddedServer, AMessageGoesThroughTheHostAndBack) {
     EXPECT_EQ(reply->payload, "pong");
 }
 
+/// The number of the first connection a started server hands out.
+ConnectionId first_connection_number() {
+    const auto server = started();
+    TcpClient client{server->port()};
+    EXPECT_TRUE(client.upgrade());
+    const auto open = server->poll(3000ms);
+    EXPECT_TRUE(open.has_value());
+    return open ? open->conn : 0;
+}
+
+// ADR-0044 (audit finding F1): connection numbers restarted at 1 with every daemon, so a socket id
+// (`<number>.<tag>`, which the browser keeps and a signature names) could meet a different
+// connection after a restart: a signature collected for number 57 once is good for number 57 again.
+// The number now starts at a random point in each daemon's life, and so does not repeat from one
+// run to the next.
+TEST(EmbeddedServer, ConnectionNumbersDoNotRepeatFromOneDaemonToTheNext) {
+    std::set<ConnectionId> firsts;
+    for (int run = 0; run < 6; ++run) {
+        const ConnectionId first = first_connection_number();
+        EXPECT_GE(first, 1U);
+        EXPECT_LE(first, ConnectionId{1} << 40U) << "the range keeps the number a few digits long";
+        firsts.insert(first);
+    }
+    EXPECT_EQ(firsts.size(), 6U) << "a repeat of a number drawn from 2^40 would mean no randomness";
+}
+
+TEST(EmbeddedServer, AnOperatorMayPinTheFirstNumberForATest) {
+    EmbeddedConfig config = base_config();
+    ASSERT_TRUE(config.set("first_connection_id", "1").has_value());
+    const auto server = started(config);
+    TcpClient client{server->port()};
+    ASSERT_TRUE(client.upgrade());
+    const auto open = server->poll(3000ms);
+    ASSERT_TRUE(open.has_value());
+    EXPECT_EQ(open->conn, 1U);
+    EXPECT_FALSE(EmbeddedConfig{}.set("first_connection_id", "0").has_value());
+    EXPECT_FALSE(EmbeddedConfig{}.set("first_connection_id", "nope").has_value());
+}
+
 TEST(EmbeddedServer, PollWithNothingWaitingTimesOutAfterAboutTheTimeout) {
     const auto server = started();
     const auto begin = std::chrono::steady_clock::now();
@@ -194,6 +266,49 @@ TEST(EmbeddedServer, ABindFailureIsReportedByStartAndNotLater) {
     EXPECT_FALSE((*second)->running());
 }
 
+// ---- check(): what start() would refuse, without starting (wsrvd --check-config, ROADMAP D1) ----
+
+TEST(EmbeddedServerCheck, AUsableConfigurationPassesAndNothingIsListening) {
+    EmbeddedConfig config = base_config();
+    ASSERT_TRUE(
+        config.set("listen_port", "1").has_value());  // a bind would fail; a check does not bind
+    auto server = EmbeddedServer::create(config);
+    ASSERT_TRUE(server.has_value());
+    EXPECT_TRUE((*server)->check().has_value()) << (*server)->start_error();
+    EXPECT_FALSE((*server)->running());
+    EXPECT_EQ((*server)->port(), 0);
+}
+
+TEST(EmbeddedServerCheck, ASettingStartWouldRefuseIsRefusedWithTheSameReason) {
+    EmbeddedConfig config = base_config();
+    ASSERT_TRUE(config.set("threads", "0").has_value());
+    auto server = EmbeddedServer::create(config);
+    ASSERT_TRUE(server.has_value());
+    const Result<void> checked = (*server)->check();
+    ASSERT_FALSE(checked.has_value());
+    EXPECT_EQ(checked.error().code, ErrorCode::InvalidConfig);
+    EXPECT_NE((*server)->start_error().find("threads"), std::string::npos);
+}
+
+TEST(EmbeddedServerCheck, TheProxyProtocolWithoutBalancersIsRefused) {  // ADR-0045
+    EmbeddedConfig config = base_config();
+    ASSERT_TRUE(config.set("proxy_protocol", "true").has_value());
+    auto server = EmbeddedServer::create(config);
+    ASSERT_TRUE(server.has_value());
+    ASSERT_FALSE((*server)->check().has_value());
+    EXPECT_NE((*server)->start_error().find("proxy_protocol_from"), std::string::npos);
+}
+
+TEST(EmbeddedServerCheck, ACertificateThatCannotBeLoadedIsRefused) {
+    EmbeddedConfig config = base_config();
+    ASSERT_TRUE(config.set("tls_cert", "/nonexistent/wsrv-check/cert.pem").has_value());
+    ASSERT_TRUE(config.set("tls_key", "/nonexistent/wsrv-check/key.pem").has_value());
+    auto server = EmbeddedServer::create(config);
+    ASSERT_TRUE(server.has_value());
+    ASSERT_FALSE((*server)->check().has_value());
+    EXPECT_FALSE((*server)->start_error().empty());
+}
+
 TEST(EmbeddedServer, AnUnusableConfigurationIsReportedByStartWithTheReason) {
     EmbeddedConfig config = base_config();
     ASSERT_TRUE(config.set("threads", "0").has_value());  // well formed, but not usable
@@ -203,6 +318,21 @@ TEST(EmbeddedServer, AnUnusableConfigurationIsReportedByStartWithTheReason) {
     ASSERT_FALSE(result.has_value());
     EXPECT_EQ(result.error().code, ErrorCode::InvalidConfig);
     EXPECT_NE((*server)->start_error().find("threads"), std::string::npos);
+}
+
+TEST(EmbeddedServer, TheProxyProtocolWithoutTrustedProxiesIsRefusedAtStartNamingTheKey) {
+    // ADR-0045: a header believed from nobody would close every connection; the keys may come in
+    // any order, so the pair is judged when the server starts.
+    EmbeddedConfig config = base_config();
+    ASSERT_TRUE(config.set("proxy_protocol", "true").has_value());
+    auto server = EmbeddedServer::create(config);
+    ASSERT_TRUE(server.has_value());
+    const Result<void> result = (*server)->start();
+    ASSERT_FALSE(result.has_value());
+    EXPECT_EQ(result.error().code, ErrorCode::InvalidConfig);
+    EXPECT_NE((*server)->start_error().find("proxy_protocol"), std::string::npos)
+        << (*server)->start_error();
+    EXPECT_NE((*server)->start_error().find("proxy_protocol_from"), std::string::npos);
 }
 
 TEST(EmbeddedServer, EventQueueLimitsTooSmallAreRefusedAtCreate) {

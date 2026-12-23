@@ -60,6 +60,10 @@ USER 10001:10001
 # can reach it, nothing else can. Bind it wider only behind a network policy (OPERATIONS section 3.1).
 # The IPC socket's default path is built in (-DWSRVD_DEFAULT_IPC_SOCKET) rather than set here, so that
 # `-e WSRVD_IPC_PORT=9300` alone selects the TCP transport (ADR-0038); setting both is an error.
+# Logging (ADR-0037): one line per event on stderr, key=value, unchanged by default so a 1.1 parser keeps
+# working. For a collector run with `-e WSRVD_LOG_FORMAT=json` (one JSON object per line) and, if it treats
+# stderr as an error, `-e WSRVD_LOG_STREAM=stdout`. The image writes no log file: rotate with the Docker
+# logging driver, `--log-opt max-size=10m --log-opt max-file=3` (the default json-file driver never rotates).
 ENV WSRVD_LISTEN_HOST=0.0.0.0 \
     WSRVD_LISTEN_PORT=8080 \
     WSRVD_ADMIN_PORT=9101

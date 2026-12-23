@@ -59,6 +59,8 @@ wsrv_add_test(NAME server_buffer_budget_server_test SOURCES server/buffer_budget
 wsrv_add_test(NAME server_metrics_server_test SOURCES server/metrics_server_test.cpp LINK wsrv::server)
 wsrv_add_test(NAME server_admin_http_test SOURCES server/admin_http_test.cpp LINK wsrv::server)
 wsrv_add_test(NAME server_publish_http_test SOURCES server/publish_http_test.cpp LINK wsrv::server)
+wsrv_add_test(NAME server_proxy_header_transport_test SOURCES server/proxy_header_transport_test.cpp LINK wsrv::server)
+wsrv_add_test(NAME server_proxy_protocol_server_test SOURCES server/proxy_protocol_server_test.cpp LINK wsrv::server)
 wsrv_add_test(NAME server_broker_test SOURCES server/broker_test.cpp LINK wsrv::server)
 wsrv_add_test(NAME server_broker_server_test SOURCES server/broker_server_test.cpp LINK wsrv::server)
 wsrv_add_test(NAME examples_chat_test SOURCES examples/chat_test.cpp LINK wsrv::server)
@@ -98,6 +100,26 @@ wsrv_add_test(NAME wsrvd_token_file_test SOURCES wsrvd/token_file_test.cpp LINK 
 wsrv_add_test(NAME wsrvd_ipc_server_test SOURCES wsrvd/ipc_server_test.cpp LINK wsrv::wsrvd)
 wsrv_add_test(NAME wsrvd_startup_test SOURCES wsrvd/startup_test.cpp LINK wsrv::wsrvd)
 wsrv_add_test(NAME wsrvd_healthcheck_test SOURCES wsrvd/healthcheck_test.cpp LINK wsrv::wsrvd)
+wsrv_add_test(NAME wsrvd_check_config_test SOURCES wsrvd/check_config_test.cpp LINK wsrv::wsrvd)
+# `wsrvd --check-config` end to end (ROADMAP D1): exit 0 and the settings for a usable configuration,
+# exit 1 and the reason for one a start would refuse. The socket directory is a fresh private one
+# (mktemp -d is mode 0700), as a start requires; port 1 would need privileges to bind: the check must
+# not bind.
+set(_wsrvd_check "d=$(mktemp -d) && \"$<TARGET_FILE:wsrvd>\" --check-config --ipc-socket=$d/ipc.sock")
+add_test(NAME wsrvd_check_config_usable
+    COMMAND sh -c "${_wsrvd_check} --listen-port=1 --allow-origin=https://app.example.com; rc=$?; rmdir \"$d\"; exit $rc")
+set_tests_properties(wsrvd_check_config_usable PROPERTIES
+    PASS_REGULAR_EXPRESSION "the configuration is usable.*allow_origin https://app.example.com")
+# A pass expression makes ctest ignore the exit code; this twin checks that it is 0.
+add_test(NAME wsrvd_check_config_usable_exit_code
+    COMMAND sh -c "${_wsrvd_check} --listen-port=1 --allow-origin=https://app.example.com; rc=$?; rmdir \"$d\"; exit $rc")
+add_test(NAME wsrvd_check_config_unusable
+    COMMAND sh -c "${_wsrvd_check} --proxy-protocol=true; rc=$?; rmdir \"$d\"; exit $rc")
+set_tests_properties(wsrvd_check_config_unusable PROPERTIES WILL_FAIL TRUE)
+add_test(NAME wsrvd_check_config_unusable_reason
+    COMMAND sh -c "${_wsrvd_check} --proxy-protocol=true 2>&1; rmdir \"$d\"")
+set_tests_properties(wsrvd_check_config_unusable_reason PROPERTIES
+    PASS_REGULAR_EXPRESSION "not usable: .*proxy_protocol needs proxy_protocol_from")
 wsrv_add_test(NAME wsrvd_event_convert_test SOURCES wsrvd/event_convert_test.cpp LINK wsrv::wsrvd)
 wsrv_add_test(NAME wsrvd_relay_test SOURCES wsrvd/relay_test.cpp LINK wsrv::wsrvd)
 wsrv_add_test(NAME wsrvd_reload_test SOURCES wsrvd/reload_test.cpp LINK wsrv::wsrvd)
@@ -206,6 +228,7 @@ wsrv_add_test(NAME http_publish_request_test SOURCES http/publish_request_test.c
 wsrv_add_test(NAME http_bearer_test SOURCES http/bearer_test.cpp LINK wsrv::http)
 wsrv_add_test(NAME http_host_test SOURCES http/host_test.cpp LINK wsrv::http)
 wsrv_add_test(NAME http_response_test SOURCES http/response_test.cpp LINK wsrv::http)
+wsrv_add_test(NAME http_proxy_header_test SOURCES http/proxy_header_test.cpp LINK wsrv::http)
 wsrv_add_test(NAME crypto_base64_test SOURCES crypto/base64_test.cpp LINK wsrv::crypto)
 wsrv_add_test(NAME crypto_sha1_test SOURCES crypto/sha1_test.cpp LINK wsrv::crypto)
 wsrv_add_test(NAME protocol_extension_offer_test SOURCES protocol/extension_offer_test.cpp LINK wsrv::protocol)

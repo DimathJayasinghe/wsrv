@@ -290,12 +290,17 @@ TEST(PublishServer, ARequestThatNeverEndsIsClosedAtTheDeadline) {
     EXPECT_TRUE(f.recorder.calls().empty());
 }
 
-TEST(PublishServer, OnlyAFewClientsAreServedAtOnce) {
+// Audit finding F2: a slot used to be taken for good by whoever came first, so `max_connections`
+// clients that sent nothing (no credential needed to do that) refused every real publisher for as
+// long as they reconnected. A client that has not yet sent a complete head has proved nothing and
+// is the one that makes room; a client that passed the token check and is sending its body has
+// earned its slot and is never dropped for a newcomer.
+TEST(PublishServer, AFullPortMakesRoomByDroppingTheOldestClientThatHasNotFinishedItsHead) {
     Fixture f;  // two at a time
     RunningServer running{f.builder};
     RawSocket first{publish_port(running)};
     RawSocket second{publish_port(running)};
-    first.send("POST /publish");  // both hold a slot with half a request
+    first.send("POST /publish");  // both hold a slot with half a head
     second.send("POST /publish");
     std::this_thread::sleep_for(100ms);
     RawSocket third{publish_port(running)};
@@ -303,8 +308,57 @@ TEST(PublishServer, OnlyAFewClientsAreServedAtOnce) {
     bool closed = false;
     const std::string response = third.read_all(closed, 1s);
     EXPECT_TRUE(closed);
-    EXPECT_TRUE(response.empty()) << "the third client is dropped without being served";
-    EXPECT_TRUE(f.recorder.calls().empty());
+    EXPECT_TRUE(starts_with(response, "HTTP/1.1 200 ")) << response;
+    ASSERT_EQ(f.recorder.calls().size(), 1U);
+    EXPECT_EQ(f.recorder.calls().front().topic, "t");
+
+    closed = false;
+    EXPECT_TRUE(first.read_all(closed, 1s).empty());
+    EXPECT_TRUE(closed) << "the oldest half-head client made room";
+}
+
+TEST(PublishServer, AClientSendingItsBodyAfterTheTokenCheckIsNeverDroppedForANewcomer) {
+    Fixture f;                                        // two at a time
+    f.builder.config().publish_request_timeout = 3s;  // the two publishers wait for the rest
+    RunningServer running{f.builder};
+    const std::string full = post("?topic=t", "0123456789");
+    const std::string head_and_half = full.substr(0, full.size() - 5);
+    RawSocket first{publish_port(running)};
+    RawSocket second{publish_port(running)};
+    first.send(head_and_half);  // passed the token check; waiting for the last 5 body bytes
+    second.send(head_and_half);
+    std::this_thread::sleep_for(100ms);
+    RawSocket third{publish_port(running)};
+    third.send(post("?topic=u", "x"));
+    bool closed = false;
+    EXPECT_TRUE(third.read_all(closed, 1s).empty())
+        << "no slot can be freed fairly: the newcomer is closed";
+    EXPECT_TRUE(closed);
+
+    first.send(full.substr(full.size() - 5));  // the two publishers finish and are answered
+    second.send(full.substr(full.size() - 5));
+    EXPECT_TRUE(starts_with(first.read_all(closed, 1s), "HTTP/1.1 200 "));
+    EXPECT_TRUE(starts_with(second.read_all(closed, 1s), "HTTP/1.1 200 "));
+    EXPECT_EQ(f.recorder.calls().size(), 2U);
+}
+
+TEST(PublishServer, ASteadyStreamOfSilentClientsDoesNotKeepARealPublisherOut) {
+    Fixture f;
+    f.builder.config().publish_max_connections = 4;
+    RunningServer running{f.builder};
+    std::vector<std::unique_ptr<RawSocket>> attackers;
+    int failed = 0;
+    for (int round = 0; round < 40; ++round) {
+        for (int i = 0; i < 4; ++i) {  // the attacker refills every slot before each publish
+            attackers.push_back(std::make_unique<RawSocket>(publish_port(running)));
+        }
+        std::this_thread::sleep_for(10ms);
+        if (!starts_with(round_trip(publish_port(running), post("?topic=t", "x")),
+                         "HTTP/1.1 200 ")) {
+            ++failed;
+        }
+    }
+    EXPECT_EQ(failed, 0) << "the port was full of silent clients every time";
 }
 
 TEST(PublishServer, TheActionsAnswersBecomeStatuses) {

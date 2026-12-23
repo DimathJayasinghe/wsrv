@@ -2,6 +2,7 @@
 #pragma once
 
 #include "base/clock.hpp"
+#include "base/log_format.hpp"
 #include "base/log_rate_limiter.hpp"
 #include "base/logger.hpp"
 #include "net/syscalls.hpp"
@@ -35,8 +36,9 @@ public:
                  const IWallClock& wall,
                  const IClock& clock,
                  int fd,
-                 LogLevel min_level) noexcept
-        : sys_{sys}, wall_{wall}, clock_{clock}, fd_{fd}, min_level_{min_level} {}
+                 LogLevel min_level,
+                 LogFormat format = LogFormat::Logfmt) noexcept
+        : sys_{sys}, wall_{wall}, clock_{clock}, fd_{fd}, min_level_{min_level}, format_{format} {}
 
     using ILogger::log;
     void log(const LogRecord& record) override;
@@ -53,6 +55,7 @@ private:
     const IClock& clock_;
     int fd_;
     LogLevel min_level_;
+    LogFormat format_;  ///< ADR-0037 amendment A1: key=value (the default) or one JSON object
     std::mutex mutex_;
     LogRateLimiter limiter_;
     std::atomic<std::uint64_t> dropped_{0};  ///< lines lost since the last one that got out

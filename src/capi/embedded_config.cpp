@@ -131,13 +131,16 @@ Result<void> EmbeddedConfig::set(std::string_view key, std::string_view value) {
     return fail(ErrorCode::InvalidConfig, "config: unknown key");
 }
 
-/// The pub/sub keys (ADR-0027) and the logging keys (ADR-0037), in their own table so `set` stays
-/// within the size the linter allows.
+/// The pub/sub keys (ADR-0027), the logging keys (ADR-0037) and the PROXY protocol keys
+/// (ADR-0045), in their own table so `set` stays within the size the linter allows.
 /// @return nothing when `key` is not one of them.
 std::optional<Result<void>> EmbeddedConfig::set_more_key(std::string_view key,
                                                          std::string_view value) {
     static constexpr std::array kMoreKeys{
+        KeyEntry{"first_connection_id", &EmbeddedConfig::set_first_connection_id},
         KeyEntry{"log_level", &EmbeddedConfig::set_log_level},
+        KeyEntry{"log_format", &EmbeddedConfig::set_log_format},
+        KeyEntry{"log_stream", &EmbeddedConfig::set_log_stream},
         KeyEntry{"log_peer", &EmbeddedConfig::set_log_peer},
         KeyEntry{"publish_host", &EmbeddedConfig::set_publish_host},
         KeyEntry{"publish_port", &EmbeddedConfig::set_publish_port},
@@ -149,6 +152,8 @@ std::optional<Result<void>> EmbeddedConfig::set_more_key(std::string_view key,
                  &EmbeddedConfig::set_broker_max_topics_per_connection},
         KeyEntry{"broker_max_subscriptions", &EmbeddedConfig::set_broker_max_subscriptions},
         KeyEntry{"broker_max_payload_bytes", &EmbeddedConfig::set_broker_max_payload_bytes},
+        KeyEntry{"proxy_protocol", &EmbeddedConfig::set_proxy_protocol},
+        KeyEntry{"proxy_protocol_from", &EmbeddedConfig::add_proxy_protocol_from},
     };
     for (const KeyEntry& entry : kMoreKeys) {
         if (entry.name == key) {
@@ -295,6 +300,30 @@ Result<void> EmbeddedConfig::set_log_level(std::string_view value) {
     return fail(ErrorCode::InvalidConfig, "config: log_level is error, warn, info or debug");
 }
 
+/// ADR-0037 amendment A1. Exact names, like the level: "JSON" or "text" must not silently mean
+/// something else.
+Result<void> EmbeddedConfig::set_log_format(std::string_view value) {
+    if (value == "logfmt") {
+        log_format_ = LogFormat::Logfmt;
+    } else if (value == "json") {
+        log_format_ = LogFormat::Json;
+    } else {
+        return fail(ErrorCode::InvalidConfig, "config: log_format is logfmt or json");
+    }
+    return {};
+}
+
+Result<void> EmbeddedConfig::set_log_stream(std::string_view value) {
+    if (value == "stderr") {
+        log_stream_ = LogStream::Stderr;
+    } else if (value == "stdout") {
+        log_stream_ = LogStream::Stdout;
+    } else {
+        return fail(ErrorCode::InvalidConfig, "config: log_stream is stderr or stdout");
+    }
+    return {};
+}
+
 /// ADR-0037 section 4: the client address in log lines is personal data, so it is opt-in.
 Result<void> EmbeddedConfig::set_log_peer(std::string_view value) {
     const std::optional<bool> flag = parse_bool(value);
@@ -367,6 +396,16 @@ Result<void> EmbeddedConfig::set_max_connections(std::string_view value) {
         return std::unexpected{number.error()};
     }
     server_.max_connections = *number;
+    return {};
+}
+
+Result<void> EmbeddedConfig::set_first_connection_id(std::string_view value) {
+    const auto number = parse_number<std::uint64_t>(value);
+    if (!number || *number == 0 || *number > kMaxFirstConnectionId) {
+        return fail(ErrorCode::InvalidConfig, "config: first_connection_id needs a number 1..2^50");
+    }
+    server_.first_connection_id = *number;
+    first_connection_id_set_ = true;
     return {};
 }
 
@@ -547,6 +586,33 @@ Result<void> EmbeddedConfig::add_trusted_proxy(std::string_view value) {
     }
     try {
         server_.trusted_proxies.push_back(*net);
+    } catch (const std::bad_alloc&) {
+        return fail(ErrorCode::ResourceExhausted, "config: out of memory");
+    }
+    return {};
+}
+
+/// ADR-0045: needs proxy_protocol_from as well, which the server's validation checks once every
+/// key is in (the keys may come in any order).
+Result<void> EmbeddedConfig::set_proxy_protocol(std::string_view value) {
+    const std::optional<bool> flag = parse_bool(value);
+    if (!flag) {
+        return fail(ErrorCode::InvalidConfig, "config: a boolean is true, false, 1 or 0");
+    }
+    server_.proxy_protocol = *flag;
+    return {};
+}
+
+Result<void> EmbeddedConfig::add_proxy_protocol_from(std::string_view value) {
+    const Result<IpNet> net = parse_ip_net(value);
+    if (!net) {
+        return std::unexpected{net.error()};
+    }
+    if (server_.proxy_protocol_from.size() >= kMaxTrustedProxies) {
+        return fail(ErrorCode::InvalidConfig, "config: too many proxy_protocol_from entries");
+    }
+    try {
+        server_.proxy_protocol_from.push_back(*net);
     } catch (const std::bad_alloc&) {
         return fail(ErrorCode::ResourceExhausted, "config: out of memory");
     }

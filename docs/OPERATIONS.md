@@ -13,14 +13,14 @@ The defaults and the allowed range of every limit are in `docs/REQUIREMENTS.md` 
 | Area | Keys |
 |---|---|
 | Listening | `listen_host`, `listen_port`, `threads` (event loops: start at the number of cores you give it) |
-| Who may connect | `allow_origin` (repeatable), `allow_missing_origin`, `trusted_proxy` (repeatable), `client_ip_header` |
+| Who may connect | `allow_origin` (repeatable), `allow_missing_origin`, `trusted_proxy` (repeatable), `client_ip_header`, `proxy_protocol`, `proxy_protocol_from` (repeatable) |
 | Limits | `max_connections`, `max_connections_per_ip`, `max_new_connections_per_ip_per_second`, `max_message_size`, `max_frame_payload`, `max_fragments`, `max_data_frames_per_second`, `max_pending_send_bytes`, `max_buffered_bytes`, `event_queue_events`, `event_queue_bytes`, `shutdown_grace_ms` |
 | Authenticating upgrades | `handshake_hook`, `handshake_forward_header` (repeatable), `handshake_decision_timeout_ms`, `max_pending_handshakes` |
 | TLS | `tls_cert`, `tls_key`, `tls_sni` (repeatable) |
 | Compression | `permessage_deflate`, `deflate_server_max_window_bits`, `deflate_server_no_context_takeover`, `deflate_level`, `deflate_min_size`, `deflate_max_ratio` (section 1.1) |
 | Observability | `admin_host`, `admin_port` (section 3.1), `log_level`, `log_peer` (section 2) |
 | Rooms and publishing | `broker`, `broker_max_topics`, `broker_max_subscribers_per_topic`, `broker_max_topics_per_connection`, `broker_max_subscriptions`, `broker_max_payload_bytes`, `publish_host`, `publish_port`, `publish_token_file` (sections 3.1.1, 3.2) |
-| `wsrvd` only | `ipc_socket` or `ipc_port` and `ipc_host` (one of the two transports, section 7), `ipc_token_file`, `ipc_max_frame`, `ipc_hello_timeout_ms`, `ipc_stall_ms` (section 7) |
+| `wsrvd` only | `ipc_socket` or `ipc_port` and `ipc_host` (one of the two transports, section 7), `ipc_token_file`, `ipc_max_frame`, `ipc_hello_timeout_ms`, `ipc_stall_ms` (section 7), `ready_requires_application` (section 3.1) |
 
 The IPC and publish tokens are never keys: they would show in `ps` and `/proc`, so only a file (mode 0600, yours) can carry them.
 
@@ -63,7 +63,7 @@ Two limits keep one client address from taking the whole server: `max_connection
 
 - **Who is "one address":** an IPv4 address; an IPv4-mapped IPv6 address counts as the IPv4 address it maps; any other IPv6 address counts as its **/64** (a subscriber owns at least a /64, so single addresses would let one machine rotate through 2^64 of them). The port is ignored.
 - **What the client sees:** `HTTP/1.1 429 Too Many Requests` with `Retry-After: 1` and a closed connection. A client that already sent its request may see a reset instead: the answer is best effort, the close is the guarantee. The global cap (`max_connections`) keeps its silent close.
-- **Behind a reverse proxy** every user would share the proxy's address, so tell the server which peers are your proxies (section 1.2.1) and the limits then count real clients. **Behind a NAT or a PROXY-protocol-only load balancer** (no header) every user is still one address: raise the limits or set them to `0` and rate-limit at the balancer (the PROXY protocol is not implemented yet; ADR-0029 section 6).
+- **Behind a reverse proxy** every user would share the proxy's address, so tell the server which peers are your proxies (section 1.2.1) and the limits then count real clients. **Behind a TCP load balancer** (AWS NLB, HAProxy in `mode tcp`, nginx `stream`, TLS passthrough) switch on its PROXY protocol and `proxy_protocol` (section 1.2.4). **Behind a NAT** every user is still one address: raise the limits or set them to `0` and rate-limit at the edge.
 - **Cost:** a table of at most `2 * max_connections` entries (about 40 bytes plus the map node each), one mutex taken twice per connection life. An idle server holds no per-address state. When the table is full a new address is refused (fail closed), after one sweep of entries that carry no information.
 
 #### 1.2.1 The real client address behind a reverse proxy (ADR-0029)
@@ -78,7 +78,7 @@ client_ip_header = X-Forwarded-For   # default; any other name is read as one si
 - **Which entry is the client:** for `X-Forwarded-For` (a list every proxy appends to) the **rightmost entry that is not itself a trusted proxy**; what lies left of it is controlled by the client and never used. For `X-Real-IP`, `CF-Connecting-IP`, `True-Client-IP` and the like, the single value. Your proxy must set or overwrite the header (nginx: `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;` for a list, `proxy_set_header X-Real-IP $remote_addr;` for one value).
 - **Fail safe:** a missing header, an entry that is not an address, more than 32 entries or more than 1 KiB all leave the proxy's own address in place, so the limits only get stricter.
 - **What changes:** a connection from a trusted proxy takes no per-IP slot at accept (the proxy would exhaust its own budget) but still counts against `max_connections`. Once its upgrade request is valid, the client address is admitted through the per-IP limits (429 or 503 on refusal, like any handshake refusal) and the slot comes back when the connection ends. The application's `open` event, the handshake hook and the logs then show the client, with port 0.
-- **Not yet:** PROXY protocol v1/v2 and the `Forwarded` (RFC 7239) header.
+- **Not yet:** the `Forwarded` (RFC 7239) header. For a TCP load balancer, which cannot add a header, see section 1.2.4.
 
 ### 1.2.2 Application sends waiting for a loop (ADR-0032)
 
@@ -94,6 +94,35 @@ Every connection is bounded on its own (a partial message at most `max_message_s
 - **What to set:** the default protects a host with several GiB. If the process has a memory limit (`MemoryMax`, a container limit), set the key to **about half of it**, after the deflate figure of section 1.1 and the other memory the process needs; `deploy/kubernetes/wsrv.yaml` sets 256 MiB for its 1 GiB limit. A healthy server holds close to nothing here (an idle or echoing connection holds zero), so a limit well below the default sheds nothing in normal operation. If `rejected_buffer_budget` grows while clients are healthy, look for slow readers (a queue near `max_queued_bytes` closes the connection under the default slow-consumer policy) and for fragmented uploads that never finish.
 - **If you raise other limits, raise this one with them.** The default is sized for ordinary message sizes. With `max_message_size` raised for file or image transfer, a limit of M bytes per message means about `1 GiB / M` unfinished messages at once before new clients are refused (50 MiB: about 20). The same goes for `max_queued_bytes`, and for an application that broadcasts large messages to many subscribers: a broadcast is copied into each subscriber's queue, and a slow reader keeps its copy. Size the key for the worst case you intend to serve, within about half of the memory limit; if the two do not fit, the host is too small for that workload.
 - **Not done:** closing existing connections to get back under the limit (a hard cap) is a separate decision.
+
+### 1.2.4 Behind a TCP load balancer: the PROXY protocol (ADR-0045)
+
+A TCP (layer 4) load balancer forwards bytes without reading HTTP, so it cannot add `X-Forwarded-For`; with TLS end to end it cannot read the request at all. Such balancers name the client with the PROXY protocol (HAProxy's specification, versions 1 and 2): one small header before the first byte of the connection.
+
+```ini
+proxy_protocol = true              # every connection must begin with a PROXY v1 or v2 header
+proxy_protocol_from = 10.0.8.0/24  # required: the balancers, the only peers allowed to connect
+# trusted_proxy stays empty, unless a CDN or HTTP proxy sits in front of the balancer (below)
+```
+
+- **The header is required, and only from the balancers.** A peer outside `proxy_protocol_from` is closed at accept, before a byte is read. A connection from a balancer that does not begin with a valid header is closed without an answer. There is no "header if present" mode: a port that took both would let any client name any address, and the specification forbids guessing. `proxy_protocol_from` may not cover every address (`0.0.0.0/0`, `::/0`): list the balancers' addresses, ideally a dedicated subnet.
+- **Two lists, two powers.** `proxy_protocol_from` says who may send the PROXY header; `trusted_proxy` says whose `X-Forwarded-For` is believed. On a PROXY port `trusted_proxy` is consulted only for the address a header names (a CDN in front of the balancer, below), never for the balancer itself. Keeping them apart stops a client inside the balancers' range from naming itself with its own `X-Forwarded-For`.
+- **Switch both ends together.** With the balancer sending and `proxy_protocol` off, every upgrade fails (the header reads as a broken request); the other way round, every connection is closed. While you switch, watch `wsrv_connections_total{result="rejected_proxy_header"}` and the `proxy_header_refused` log line (it names the rule the header broke, never its bytes).
+- **Versions:** 1 and 2 are both accepted on the port, told apart by their first bytes. At most 536 bytes (a later version may raise this, never lower it). TLVs (an AWS VPC endpoint id, TLS details) are not used in this version and a CRC32c TLV is not verified. A LOCAL header (the balancer's own health check), `PROXY UNKNOWN`, and UNSPEC, AF_UNIX or datagram headers are served as the balancer, and their `X-Forwarded-For` is never read.
+- **What changes:** the header's source address and port become the client address for the per-IP limits, the application's `open` event, the handshake hook and `log_peer`. The per-IP limits are applied as soon as the header is read, before the TLS handshake, so one client cannot make the server do TLS work faster than its rate. A refusal there closes the connection, counted in `rejected_ip_*`; no answer is guaranteed in this version.
+- **A CDN in front of the balancer:** list the CDN's ranges in `trusted_proxy` (not in `proxy_protocol_from`). When a header names one of them, that proxy's `X-Forwarded-For` is read as in section 1.2.1.
+- **Time:** the header must be complete within the handshake deadline (5 s, the same one that covers TLS and the upgrade request; not a `wsrvd` key today).
+- **Health checks:** a TCP check on the WebSocket port works (the balancer connects, may send LOCAL, closes; no per-IP slot is taken). An HTTP check on the WebSocket port fails (a plain GET is not an upgrade). Point HTTP checks at the admin `/healthz` directly, not through the PROXY balancer. Give a PROXY listener an `admin_port`: without one, `wsrvd --healthcheck` (the image's `HEALTHCHECK`) probes the WebSocket port from loopback, which is not a balancer, so every probe is counted in `rejected_proxy_untrusted` and logged as `proxy_untrusted`.
+- **Only the WebSocket port.** The admin, publish and IPC listeners never read a header.
+
+On the balancer (its own documentation is the reference):
+
+| Balancer | Setting |
+|---|---|
+| HAProxy | `send-proxy-v2` (or `send-proxy` for version 1) on the `server` line of the backend |
+| nginx `stream` | `proxy_protocol on;` in the `server` block that proxies to `wsrvd` |
+| AWS Network Load Balancer | the target group attributes `proxy_protocol_v2.enabled` = `true` **and** `preserve_client_ip.enabled` = `false` (it is on by default for instance targets, and then the TCP peer is the client, which `proxy_protocol_from` rightly refuses), or IP targets; list the balancer's subnets in `proxy_protocol_from`. The NLB does not remove a PROXY header a client sends, which is why only listed peers are believed |
+| Kubernetes | the PROXY protocol option of your cloud load balancer's Service annotations, or of your ingress controller's TCP or TLS-passthrough mode; list the nodes or the balancer's subnet |
 
 ### 1.3 Frame, fragment and frame-rate limits (ADR-0016 A1)
 
@@ -127,7 +156,7 @@ ts=2026-11-26T12:00:09.001Z level=warn event=ip_limit suppressed=412 msg="server
 | `ts` | RFC 3339, UTC, milliseconds |
 | `level` | `error`, `warn`, `info` or `debug` |
 | `event` | a stable name (section 2.3): match on this in alerts, not on the text |
-| `conn` | the connection number, to follow one connection through its lines; absent when the line is not about one (the same number the application sees as the connection id) |
+| `conn` | the connection number, to follow one connection through its lines; absent when the line is not about one (the same number the application sees as the connection id). Since the audit release each daemon run starts counting at a random point in [1, 2^40] (so the first connection is not `conn=1` and a number is not reused by the next run; ADR-0044), set `first_connection_id` to start elsewhere |
 | `peer` | the client address, **only with `log_peer`** (section 2.2) |
 | `suppressed` | present when the line stands for more than one: how many of this event were held back since the last line (section 2.4) |
 | `dropped` | present when earlier lines could not be written (section 2.4) |
@@ -142,9 +171,11 @@ One event is exactly one line, whatever a client sent: `msg` is quoted, `\` `"` 
 | Key | Default | |
 |---|---|---|
 | `log_level` | `info` | `error`, `warn`, `info` or `debug`. A value below the level costs one comparison. Any other word is a startup error (a typo does not silently mean `info`). |
+| `log_format` | `logfmt` | `logfmt` (the line of section 2.1, the format of 1.0 and 1.1) or `json` (one JSON object per line, section 2.5). Any other word is a startup error. |
+| `log_stream` | `stderr` | `stderr` or `stdout`: which standard stream the lines go to (section 2.5). Never a file. |
 | `log_peer` | `false` | Put the client's address in the lines about a connection. An IP address is personal data (GDPR), so it is off unless you decide you need it: turn it on to find out who is hitting a limit, leave it off to keep the logs free of personal data. |
 
-Flags, `--config` lines and environment: `--log-level=warn`, `log_level = warn`, `WSRVD_LOG_LEVEL=warn`, `WSRVD_LOG_PEER=true`. In the embedded server they are ordinary keys (`log_level`, `log_peer`).
+Flags, `--config` lines and environment: `--log-level=warn`, `log_level = warn`, `WSRVD_LOG_LEVEL=warn`, `WSRVD_LOG_PEER=true`, `WSRVD_LOG_FORMAT=json`, `WSRVD_LOG_STREAM=stdout`. In the embedded server they are ordinary keys (`log_level`, `log_peer`, `log_format`, `log_stream`).
 
 Never logged at any level: tokens and credentials, cookies and other headers, message payloads, anything the client chose (an Origin, a path, a close reason). The line says that the Origin was refused, not which one it was.
 
@@ -168,6 +199,8 @@ Never logged at any level: tokens and credentials, cookies and other headers, me
 | `tls_reload_skipped` | info | SIGHUP, but TLS is off |
 | `tls_reload_failed`, `tls_config` | error | the certificate or key cannot be used; `tls_config` lines name the file and the reason. The old certificate stays in use |
 | `conn_limit`, `ip_limit`, `loop_overloaded` | warn | a limit refused a client (section 1.2 and `max_connections`) |
+| `proxy_header_refused` | warn | on a `proxy_protocol` port, a connection from a balancer did not begin with a valid PROXY header and was closed (section 1.2.4). The message names the rule the header broke. A stream of these right after a change: the balancer is not sending the header, or sends a version or size this server refuses |
+| `proxy_untrusted` | warn | on a `proxy_protocol` port, a peer outside `proxy_protocol_from` connected and was closed at accept. Logged on the 1st, 2nd, 4th... time. A balancer address missing from `proxy_protocol_from` (on AWS, check that client-IP preservation is off), or something reaching the port around the balancer |
 | `buffer_budget` | warn | the connections together hold `max_buffered_bytes` or more, so a new client was refused with a 503 (section 1.2.3, ADR-0040). Rate-limited. Repeated: slow readers or unfinished fragmented messages are holding the memory, or the limit is set too low for your load |
 | `origin_refused` | warn | the Origin header is not in `allow_origin`. A wrong list shows up here at once; scanners show up as a rate-limited stream |
 | `handshake_refused` | info | the upgrade was refused for another reason (malformed, too large). Any client can cause it, so it is deliberately not a warning |
@@ -188,7 +221,34 @@ Never logged at any level: tokens and credentials, cookies and other headers, me
 
 - **Per event, a burst then a trickle.** Each event may write 10 lines at once, then one a second. What was held back is counted and the next line of that event says `suppressed=N`. A client causing a million refused handshakes costs about one line a second. This holds at every level, `debug` too: on a busy server `conn_open` and `conn_close` are a sample, and `suppressed=` tells you how many there were (the connection counters on `/metrics` are exact).
 - **A stuck destination costs lines, never time.** Each line goes out in one non-blocking write after a check that the descriptor can take it. If stderr is a pipe that nobody reads (a hung log driver), the line is dropped and counted, the I/O loop never waits, and the next line that gets out says `dropped=N`. The counters on `/metrics` are the record that does not depend on the log.
-- **No log thread**, no file, no rotation: stderr is the interface.
+- **No log thread**, no file, no rotation: a standard stream is the interface.
+
+### 2.5 In a container: JSON, stdout, and rotation by the platform
+
+What a log collector (Fluent Bit, Vector, Promtail, the Datadog agent, CloudWatch, the Docker and Kubernetes loggers) wants from a server in a container is the same everywhere: one event per line, structured so that it needs no custom pattern, on a standard stream, with the platform doing the shipping and the rotation. wsrv does the first two with two settings and leaves the third to the platform (as the twelve-factor "logs are an event stream" rule has it). `log_format = json` and `log_stream = stdout` change only how a line looks and where it goes; the events, the rate limits, the bounds and the "never logged" list of section 2.2 are the same.
+
+```
+{"ts":"2026-12-15T05:15:38.142Z","level":"warn","event":"origin_refused","conn":345842827757,"msg":"handshake refused: the Origin header is not allowed"}
+{"ts":"2026-12-15T05:16:02.001Z","level":"warn","event":"ip_limit","suppressed":412,"msg":"server: per-IP limit reached, refusing clients"}
+```
+
+- **The members are the fields of section 2.1, under the same names and in the same order**: `ts` (RFC 3339, UTC, milliseconds), `level`, `event`, then `conn`, `peer`, `suppressed`, `dropped` when present, then `msg`. `conn`, `suppressed` and `dropped` are JSON numbers (a `conn` is below 2^53, so a JavaScript parser reads it exactly); everything else is a string. New members may be added in 1.x; a parser must ignore what it does not know. Map `ts` to the time, `level` to the severity and `msg` to the message in your collector.
+- **A line is still at most 512 bytes and is always one complete object**, whatever a peer sent: `event` and `peer` can only hold letters, digits and `. _ : [ ] % -`, and `msg` is escaped (`"` and `\` with a backslash, `\n \r \t`, every other control byte, 0x7f and every byte from 0x80 up as `\u00NN`, so the line is plain ASCII and valid JSON and valid UTF-8 whatever the input). A message that does not fit ends in `...` inside its string. This was checked with 20,000 random hostile records and with Python's own JSON parser against a running daemon.
+- **Why `stdout`:** `docker logs` and `kubectl logs` show both streams, but several collectors label everything that arrives on stderr as an error (and an alert on "any stderr line" then fires on `info`). With `log_stream = stdout` the severity comes from the `level` member. `stderr` stays the default because systemd, a terminal and every deployment that already reads stderr expect it.
+- **Rotation is the platform's job.** Docker's default `json-file` driver never rotates, so a long-running container's log grows until the disk is full: set `max-size` and `max-file` (the compose files in `examples/` do: three files of 10 MB), or use the `local` driver, which rotates by default. Kubernetes' kubelet rotates container logs itself. wsrv writes no file, so there is nothing to reopen on a signal and no permission to get wrong.
+- **Defaults are unchanged** (`logfmt` on stderr), so a parser written for 1.1 keeps working after an upgrade. Turn JSON on in the deployment that has a collector; keep the readable line for a person at a terminal (`docker compose logs`).
+
+```yaml
+services:
+  wsrvd:
+    image: ghcr.io/dimathjayasinghe/wsrvd:1.2.0
+    environment:
+      WSRVD_LOG_FORMAT: json
+      WSRVD_LOG_STREAM: stdout
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+```
 
 ## 3. Metrics (Prometheus text exposition on a separate admin listener, loopback by default)
 
@@ -197,8 +257,9 @@ ADR-0023. Counters live in one bank per loop (relaxed atomics, no lock) and are 
 | Metric | Type | Status |
 |---|---|---|
 | `wsrv_connections_current` | gauge | done |
+| `wsrv_ipc_application_connected` | gauge | done (1.2.0, ADR-0044), `wsrvd` only, experimental: 1 from the moment an application's HELLO is accepted until its link ends, else 0. Alert on `== 0` for longer than your worker's restart takes (a crashed or stuck PHP worker is otherwise invisible to every probe) |
 | `wsrv_buffered_bytes` | gauge | done: bytes the connections hold in partial inbound messages and outbound queues (section 1.2.3, ADR-0040) |
-| `wsrv_connections_total{result}` | counter | done: `accepted`, `rejected_global_cap` (also a loop too overloaded to take a client), `rejected_ip_connections`, `rejected_ip_rate`, `rejected_ip_table`, `rejected_buffer_budget`, `handshake_failed` |
+| `wsrv_connections_total{result}` | counter | done: `accepted`, `rejected_global_cap` (also a loop too overloaded to take a client), `rejected_ip_connections`, `rejected_ip_rate`, `rejected_ip_table`, `rejected_buffer_budget`, `rejected_proxy_untrusted` and `rejected_proxy_header` (a `proxy_protocol` port, section 1.2.4), `handshake_failed` |
 | `wsrv_messages_total{direction,type}` | counter | done: `in`/`out` x `text`/`binary` (a streamed message counts when it starts) |
 | `wsrv_bytes_total{direction}` | counter | done: bytes at the socket (ciphertext under TLS); `out` counts bytes the transport accepted |
 | `wsrv_close_total{class}` | counter | done: `normal` (1000, 1001), `protocol_error` (1002, 1003, 1007, 1009, 1010), `policy` (1008), `abnormal` (no Close frame: 1005, 1006, 1015), `other` (1011-1014 and application codes) |
@@ -219,10 +280,10 @@ Off unless configured: embedded/`wsrvd` keys `admin_port` (setting it switches t
 |---|---|
 | `GET /metrics` | `200`, the Prometheus text of section 3 |
 | `GET /healthz` | `200 ok` while loop 0 answers (liveness; a stalled loop 0 stalls this too, which is the signal) |
-| `GET /readyz` | `200 ready` while the server accepts; `503 not ready` once a shutdown has begun (take the instance out of the load balancer before the grace period ends) |
+| `GET /readyz` | `200 ready` while the server accepts; `503 not ready` once a shutdown has begun (take the instance out of the load balancer before the grace period ends). With `ready_requires_application = true` (`wsrvd`, default `false`) it is also `503` while no application is connected, so a daemon whose PHP worker is gone leaves the load balancer; `/healthz` never depends on it (restarting the daemon would not bring the worker back) |
 | any other target | `404` (exact match: no query string, no case folding); other methods `405`, a malformed request `400` |
 
-Bounds (ADR-0023, SECURITY_DESIGN T21): the admin listener runs on loop 0 (no extra thread); at most 8 clients at once (more are closed at once), a request head of at most 2 KiB, 5 s to send it, one request per connection, one non-blocking send for the answer (a client that cannot take the whole page in one call is dropped, so a page is never silently truncated). Prometheus example: `scrape_configs: [{job_name: wsrv, static_configs: [{targets: ["127.0.0.1:9100"]}]}]`.
+Bounds (ADR-0023, SECURITY_DESIGN T21): the admin listener runs on loop 0 (no extra thread); at most 8 clients at once (when all 8 are taken, the oldest is closed to make room for the newcomer, so clients that send nothing cannot keep `/healthz` out; ADR-0044), a request head of at most 2 KiB, 5 s to send it, one request per connection, one non-blocking send for the answer (a client that cannot take the whole page in one call is dropped, so a page is never silently truncated). Prometheus example: `scrape_configs: [{job_name: wsrv, static_configs: [{targets: ["127.0.0.1:9100"]}]}]`.
 
 **A token for `/metrics` (optional, from 1.1; ADR-0041).** `wsrvd --admin-port=9100 --admin-token-file=/run/secrets/wsrv_admin` (or `WSRVD_ADMIN_TOKEN_FILE`) makes `GET /metrics` answer `401` unless the request has `Authorization: Bearer <token>`. The file follows the rules of the other two token files (a regular file owned by the service user, mode 0600, one trailing newline ignored), the token must be one `wsrvd --generate-token=FILE` made, and it must **differ from the publish and IPC tokens** (a monitoring system that holds it must not be able to publish into rooms or speak as the application's worker). The key needs `admin_port`. There is no `admin_token` key or flag, and no C ABI setting: an embedding application gives the token to `EmbeddedConfig::set_admin_token()` or `ServerBuilder::admin(ip, port, token)`.
 
@@ -254,7 +315,7 @@ Content-Length: <n>
 | `429` | there were subscribers and every delivery was refused: the loops' queues are full, retry later |
 | `503` | the server is shutting down, or out of memory |
 
-No JSON: the body is the message, so you send what you already built. Bounds: head at most 4 KiB, 5 s for head and body together, at most 16 clients at once, one request per connection. **Plain HTTP:** on a non-loopback `publish_host` the daemon logs a warning, because the token travels in clear text. In containers put `wsrvd` and the application on an internal network and use `expose:`, not `ports:` (see `examples/docker`). Counters: `wsrv_publish_http_total{status}` on the admin page. `curl`:
+No JSON: the body is the message, so you send what you already built. Bounds: head at most 4 KiB, 5 s for head and body together, at most 16 clients at once (when all 16 are taken, the oldest client that has not finished its head is closed to make room; a client that passed the token check is never closed for a newcomer, ADR-0044), one request per connection. **Plain HTTP:** on a non-loopback `publish_host` the daemon logs a warning, because the token travels in clear text. In containers put `wsrvd` and the application on an internal network and use `expose:`, not `ports:` (see `examples/docker`). Counters: `wsrv_publish_http_total{status}` on the admin page. `curl`:
 `curl -sS -X POST "http://127.0.0.1:9200/publish?topic=room.7" -H "Authorization: Bearer $(cat token)" --data-binary 'hello'`.
 
 ### 3.2 Pub/sub broker (C++ API)
@@ -287,7 +348,7 @@ What to watch: `wsrv_broker_deliveries_total{result="refused"}` rising means a l
 - systemd unit: `NoNewPrivileges=yes`, `ProtectSystem=strict`, `ProtectHome=yes`, `PrivateTmp=yes`, `PrivateDevices=yes`, `RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX`, `SystemCallFilter=@system-service`, `LimitNOFILE=…`, `MemoryMax=…`, `Restart=on-failure`.
 - Container: the official image runs as uid 10001 with a built-in `HEALTHCHECK` and only the libraries the daemon links against. Run it with a read-only root filesystem and every capability dropped, as `deploy/kubernetes/wsrv.yaml` does.
 - Kernel tuning (documented, not applied by the server): `net.core.somaxconn`, `net.ipv4.tcp_max_syn_backlog`, `tcp_syncookies=1`, `fs.file-max`, ephemeral port range, `tcp_keepalive_*`.
-- Behind a reverse proxy: configure `trusted_proxy`, ensure proxy timeouts > heartbeat, forward `Upgrade/Connection`, pass the real client IP in `X-Forwarded-For` (or another single-address header) and list the proxies in `trusted_proxy` (section 1.2.1); the PROXY protocol is not implemented yet.
+- Behind a reverse proxy: configure `trusted_proxy`, ensure proxy timeouts > heartbeat, forward `Upgrade/Connection`, pass the real client IP in `X-Forwarded-For` (or another single-address header) and list the proxies in `trusted_proxy` (section 1.2.1). Behind a TCP load balancer, use its PROXY protocol with `proxy_protocol` and `proxy_protocol_from` (section 1.2.4).
 - Capacity planning: memory/connection × max_connections + buffer pool headroom; and set `max_buffered_bytes` (section 1.2.3) to about half of the memory limit, so that a flood of buffering clients is answered with 503s instead of an out-of-memory kill; measured in `docs/PERFORMANCE.md` and `docs/BENCHMARKS.md`.
 
 ## 6. Runbook
@@ -321,6 +382,7 @@ wsrvd --ipc-socket=/run/wsrv/ipc.sock --ipc-token-file=/etc/wsrv/ipc.token \
 - The socket directory must not be group- or world-writable and must belong to the service user or root. The daemon creates the socket with mode `0600` and refuses to follow a symlink at that path.
 - The token file must be mode `0600` and owned by the service user. There is **no** command-line or config-file value for the token (it would show in `ps` and `/proc`). Without a token only the peer-uid check protects the socket, and the daemon warns at start-up.
 - **`wsrvd --generate-token=FILE`** (1.1) writes a new random IPC token to `FILE` (`wsrv1_`, 64 hex digits of 32 bytes from the kernel's random source, `_`, a CRC-32; mode `0600`; one newline) and exits. It refuses an existing file (a token is a deployment's secret: delete the old one on purpose to replace it), never follows a symlink, never prints the token, and takes no other argument. It is the only way to make a token the TCP transport accepts, and a good one for a Unix socket too. In the image: `docker run --rm -v wsrv-secrets:/run/wsrv ghcr.io/dimathjayasinghe/wsrvd --generate-token=/run/wsrv/ipc.token` (the volume must be writable by uid 10001).
+- **`wsrvd --check-config`** reads and checks everything a start would (the `WSRVD_*` environment, `--config` files and flags in their order, the token files with their permission and format checks, the TLS certificate and key, the Unix socket's path, the ownership and permissions of its directory and what already sits at the path (a file, a directory or another user's socket), and the server's own validation of every setting), prints the settings in use one area per line (secrets as `<set>` or `none`, never their value) and then what a start would warn about (no `allow_origin`, a token-less Unix socket, a plaintext admin, publish or TCP IPC port off loopback, plain `ws://` on a public address, per-IP limits off, a PROXY listener without `admin_port`), and exits **0** if a start would accept the configuration or **1** with the reason on stderr, as a failed start does. It opens no socket and starts no thread, so it runs anywhere the configuration runs: in CI, before a deploy, or as `docker run --rm -e WSRVD_... ghcr.io/dimathjayasinghe/wsrvd --check-config`. Not checked, because only a start can: whether the ports can be bound, whether a live socket is already at the IPC path (finding out means connecting to it), and whether the descriptor limit is high enough (ADR-0022).
 - `--config=FILE` reads `key = value` lines; later arguments override earlier ones. Keys: `ipc_socket`, `ipc_token_file`, `ipc_max_frame`, `ipc_hello_timeout_ms`, `ipc_stall_ms`, the handshake-hook keys below, plus every embedded-server key (`listen_host`, `listen_port`, `threads`, `tls_cert`, `tls_key`, `allow_origin`, `allow_missing_origin`, `max_message_size`, `max_connections`, `shutdown_grace_ms`, ...).
 - **wss:// (TLS)**: add `--tls-cert=/etc/wsrv/cert.pem --tls-key=/etc/wsrv/key.pem` (PEM; the certificate file holds the server certificate first, then any intermediates). Setting either makes the port TLS-only (TLS 1.2 and 1.3, forward-secret AEAD suites only, ALPN `http/1.1`); plain `ws://` is not served on that port. The key file must not be readable by "others" (mode `0640` or `0600`) and must have no passphrase; an expired certificate, a key that does not match, a missing file, only one of the two options, or a build without TLS (`WSRV_ENABLE_TLS=OFF`) all stop the start-up with the reason on stderr: the daemon never falls back to plain text. Details and the threat model: ADR-0019.
 - **Several certificates (SNI)**: repeat `--tls-sni=NAME=CERT_FILE:KEY_FILE` (at most 64), for example `--tls-sni=app.example.com=/etc/wsrv/app.pem:/etc/wsrv/app.key --tls-sni='*.example.org=/etc/wsrv/org.pem:/etc/wsrv/org.key'`. The client names the host it wants in its TLS hello; matching ignores case, an exact name beats a wildcard, and `*.example.org` covers exactly one label (`a.example.org`, not `example.org` or `a.b.example.org`; `*.org` is refused). A client that sends no name (or an IP address, or an unknown name) receives the `--tls-cert` certificate, so that one is required and acts as the default. Every certificate is held to the same rules as the default (valid now, key matches, key file not open to others), and all of them are re-read on `SIGHUP`; if any one fails, nothing changes. Paths must not contain `:`.

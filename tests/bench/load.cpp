@@ -223,6 +223,12 @@ int main(int argc, char** argv) {
     builder.listen("127.0.0.1", 0).handler_factory(factory);
     builder.config().threads = options.threads;
     builder.config().max_connections = options.clients * options.connections * 2 + 64;
+    // Every client is 127.0.0.1: with the per-address limits of M10 (100 connections, 50 handshakes
+    // a second) all but the first 100 connections were answered 429 and the documented command
+    // `--clients 32 --connections 8` failed on every client (audit finding D1). fanout.cpp has
+    // always switched them off for the same reason.
+    builder.config().max_connections_per_ip = 0;
+    builder.config().max_new_connections_per_ip_per_second = 0;
     builder.config().handshake.allowed_origins = {"https://app.example.com"};
     wsrv::test::RunningServer running{builder};
 

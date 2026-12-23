@@ -9,10 +9,12 @@
 #include "net/system_random.hpp"
 
 #include <array>
+#include <atomic>
 #include <chrono>
 #include <csignal>
 #include <exception>
 #include <iostream>
+#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -21,6 +23,7 @@
 
 #include "capi/embedded_server.hpp"
 #include "wsrvd/embedded_backend.hpp"
+#include "wsrvd/check_config.hpp"
 #include "wsrvd/healthcheck.hpp"
 #include "wsrvd/ipc_server.hpp"
 #include "wsrvd/reload.hpp"
@@ -63,6 +66,49 @@ void warn_if_frame_lowered(wsrv::ILogger& log, const wsrv::wsrvd::Startup& start
             "the daemon cannot send a larger message to a browser (raise max_message_size)");
 }
 
+/// What the admin pages say about the application link (audit finding G1): a gauge on `/metrics`,
+/// and with `ready_requires_application` a 503 on `/readyz` while nobody is connected. The flag is
+/// shared, so a scrape that arrives while the daemon shuts down reads "down", never freed memory.
+wsrv::AdminExtension application_extension(const wsrv::wsrvd::IpcServer& server, bool required) {
+    wsrv::AdminExtension extension;
+    const std::shared_ptr<const std::atomic<bool>> flag = server.application_flag();
+    extension.metrics_text = [flag] {
+        return std::string{"# HELP wsrv_ipc_application_connected 1 while an application is connected "
+                           "to the IPC link, else 0.\n"
+                           "# TYPE wsrv_ipc_application_connected gauge\n"
+                           "wsrv_ipc_application_connected "} +
+               (flag->load(std::memory_order_acquire) ? "1\n" : "0\n");
+    };
+    if (required) {
+        extension.ready = [flag] { return flag->load(std::memory_order_acquire); };
+    }
+    return extension;
+}
+
+/// The `ipc_ready` line: where the application can connect (the port actually bound for TCP).
+void announce_ipc(wsrv::ILogger& log,
+                  const wsrv::wsrvd::IpcServer& server,
+                  const wsrv::wsrvd::Startup& startup) {
+    if (const std::optional<wsrv::Endpoint> bound = server.tcp_endpoint()) {
+        log.log(wsrv::LogLevel::Info,
+                "ipc_ready",
+                "wsrvd: ipc tcp " + wsrv::format_endpoint(*bound) + " ready");
+    } else {
+        log.log(wsrv::LogLevel::Info,
+                "ipc_ready",
+                "wsrvd: ipc socket " + startup.config.socket_path() + " ready");
+    }
+}
+
+/// Give the WebSocket server's admin pages what only the daemon knows: whether an application is
+/// connected (audit finding G1). Before start(): the I/O thread reads the extension.
+wsrv::Result<void> extend_admin_pages(wsrv::EmbeddedServer& embedded,
+                                      const wsrv::wsrvd::IpcServer& server,
+                                      const wsrv::wsrvd::Startup& startup) {
+    return embedded.set_admin_extension(
+        application_extension(server, startup.config.ready_requires_application()));
+}
+
 /// Create the WebSocket server and the IPC server on `loop`, start the WebSocket threads, run the
 /// loop until it is stopped, and shut everything down in the right order.
 int run_daemon(wsrv::EventLoop& loop,
@@ -89,14 +135,11 @@ int run_daemon(wsrv::EventLoop& loop,
     if (!server) {
         return fail_with("cannot open the IPC socket", server.error());
     }
-    if (const std::optional<wsrv::Endpoint> bound = (*server)->tcp_endpoint()) {
-        log.log(wsrv::LogLevel::Info,
-                "ipc_ready",
-                "wsrvd: ipc tcp " + wsrv::format_endpoint(*bound) + " ready");
-    } else {
-        log.log(wsrv::LogLevel::Info,
-                "ipc_ready",
-                "wsrvd: ipc socket " + startup.config.socket_path() + " ready");
+    announce_ipc(log, **server, startup);
+
+    if (const wsrv::Result<void> extended = extend_admin_pages(**embedded, **server, startup);
+        !extended) {
+        return fail_with("cannot extend the admin pages", extended.error());
     }
 
     // Only now spawn the WebSocket threads: the signal mask is already set (see serve()), the IPC
@@ -167,6 +210,26 @@ int health(const wsrv::wsrvd::Startup& startup) {
     return 0;
 }
 
+/// --check-config (ROADMAP D1): everything a start would check, nothing opened. The settings in
+/// use on stdout, one area per line, then what a start would warn about; exit 0. When a start
+/// would fail: the reason on stderr, exit 1, as a failed start does.
+int check(const wsrv::wsrvd::Startup& startup, wsrv::ISyscalls& sys) {
+    if (const std::optional<std::string> reason = wsrv::wsrvd::refusal(startup, sys)) {
+        std::cerr << "wsrvd: the configuration is not usable: " << *reason << '\n';
+        return 1;
+    }
+    std::cout << "wsrvd: the configuration is usable (nothing was opened: ports are bound at start)\n"
+              << wsrv::wsrvd::describe(startup);
+    const std::vector<std::string> warnings = wsrv::wsrvd::config_warnings(startup);
+    if (!warnings.empty()) {
+        std::cout << "warnings:\n";
+        for (const std::string& warning : warnings) {
+            std::cout << "  - " << warning << '\n';
+        }
+    }
+    return 0;
+}
+
 /// --generate-token=FILE (ADR-0038 section 3): a new random token in FILE, mode 0600. The token is
 /// never printed; the path is, so the operator sees what was done and where.
 int generate(const std::string& path, wsrv::ISyscalls& sys) {
@@ -201,6 +264,9 @@ int run(const std::vector<std::string_view>& args, const std::vector<std::string
     }
     if (startup->healthcheck) {
         return health(*startup);
+    }
+    if (startup->check_config) {
+        return check(*startup, sys);
     }
     return serve(*startup, sys);
 }

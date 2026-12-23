@@ -36,6 +36,18 @@ TEST(Endpoint, ParsesIpv6LiteralsIncludingLoopbackWildcardAndMappedIpv4) {  // E
     EXPECT_EQ(mapped->address[12], 10);
 }
 
+TEST(Endpoint, LoopbackIs127Slash8OrColonColon1AndNothingElse) {
+    // What the exposure warnings (admin, publish, TCP IPC, wsrvd --check-config) call "only this
+    // machine can reach it". A mapped ::ffff:127.0.0.1 is not counted: the listener binds it as an
+    // IPv6 socket, which a dual-stack host may expose.
+    for (const char* yes : {"127.0.0.1", "127.255.0.9", "::1"}) {
+        EXPECT_TRUE(wsrv::is_loopback(*wsrv::parse_endpoint(yes, 0))) << yes;
+    }
+    for (const char* no : {"0.0.0.0", "10.0.0.1", "128.0.0.1", "::", "::2", "::ffff:127.0.0.1"}) {
+        EXPECT_FALSE(wsrv::is_loopback(*wsrv::parse_endpoint(no, 0))) << no;
+    }
+}
+
 TEST(Endpoint, RejectsEverythingThatIsNotALiteralAddress) {
     for (const char* bad : {"",
                             "localhost",

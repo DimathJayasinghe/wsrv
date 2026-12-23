@@ -56,6 +56,13 @@ public:
         return done_;
     }
 
+    /// True while the client has not yet sent a complete head: it has proved nothing, so it is the
+    /// one that makes room when the port is full. A client past the token check (it is sending its
+    /// body) has earned its slot and is not.
+    [[nodiscard]] bool awaiting_head() const noexcept {
+        return !done_ && phase_ == Phase::Head;
+    }
+
     /// Stop everything and close; idempotent. Safe from the destructor of the endpoint.
     void finish() noexcept {
         if (done_) {
@@ -307,11 +314,9 @@ PublishEndpoint::~PublishEndpoint() {
 }
 
 void PublishEndpoint::on_accept(Fd client) {
-    sweep();
-    const auto live = static_cast<std::size_t>(std::ranges::count_if(
-        clients_, [](const std::unique_ptr<Client>& each) { return !each->done(); }));
-    if (live >= config_.max_connections || clients_.size() >= 2 * config_.max_connections) {
-        return;  // over the bound: the descriptor is closed with `client`
+    sweep();  // after this every entry of clients_ is live
+    if (clients_.size() >= config_.max_connections && !make_room()) {
+        return;  // every slot holds a publisher past the token check: the descriptor is closed
     }
     try {
         clients_.push_back(std::make_unique<Client>(*this, std::move(client)));
@@ -322,6 +327,23 @@ void PublishEndpoint::on_accept(Fd client) {
         clients_.back()->finish();
         sweep();
     }
+}
+
+/// The port is full: drop the OLDEST client that has not finished its head (clients_ is in the
+/// order they arrived). No credential can be shown before the head is read, so without this
+/// `max_connections` silent connections, which anyone who can reach the port may open, would keep
+/// every real publisher out for as long as they reconnected (audit finding F2). A client that is
+/// sending its body passed the token check and is never the one dropped.
+/// @return false when there is none to drop: every slot is an authenticated publisher.
+bool PublishEndpoint::make_room() {
+    const auto oldest = std::ranges::find_if(
+        clients_, [](const std::unique_ptr<Client>& each) { return each->awaiting_head(); });
+    if (oldest == clients_.end()) {
+        return false;
+    }
+    (*oldest)->finish();  // unwatch, cancel the deadline, close
+    sweep();
+    return true;
 }
 
 /// Forget the clients that are done. Called when a client arrives and from the deferred retire.

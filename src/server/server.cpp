@@ -22,27 +22,16 @@ namespace wsrv {
 Server::Server(Key /*unused*/, ServerConfig config, const ServerDeps& deps)
     : config_{std::move(config)}, factory_{*deps.factory}, decider_{deps.decider},
       publish_sources_{deps.publish}, admin_token_{deps.admin_token},
-      wrapper_{deps.transport_wrapper},
+      admin_extension_{deps.admin_extension}, wrapper_{deps.transport_wrapper},
       sys_{deps.sys != nullptr ? *deps.sys : static_cast<ISyscalls&>(own_sys_)},
       clock_{deps.clock != nullptr ? *deps.clock : static_cast<const IClock&>(own_clock_)},
-      logger_{deps.logger != nullptr ? *deps.logger : static_cast<ILogger&>(own_logger_)} {}
+      logger_{deps.logger != nullptr ? *deps.logger : static_cast<ILogger&>(own_logger_)},
+      last_id_{config_.first_connection_id - 1} {
+}  // validate() keeps it in [1, 2^50]: no underflow
 
 Server::~Server() = default;
 
 namespace {
-
-/// 127.0.0.0/8 or ::1.
-[[nodiscard]] bool is_loopback(const Endpoint& endpoint) noexcept {
-    if (!endpoint.v6) {
-        return endpoint.address[0] == 127;
-    }
-    for (std::size_t i = 0; i + 1 < endpoint.address.size(); ++i) {
-        if (endpoint.address[i] != 0) {
-            return false;
-        }
-    }
-    return endpoint.address.back() == 1;
-}
 
 /// Descriptors the process needs besides one per connection (ADR-0022): the listener, the
 /// acceptor's EMFILE reserve, the signal descriptor, stdio, log and certificate files, and the
@@ -221,6 +210,32 @@ Result<void> Server::start_publish() {
     return {};
 }
 
+/// What the admin pages read: the counters, whether a shutdown has begun, and what the program that
+/// owns the server added (AdminExtension, ADR-0044): its metric lines and its say in `/readyz`.
+Result<AdminSources> Server::make_admin_sources() {
+    AdminSources sources;
+    try {
+        sources.metrics_text = [this] {
+            std::string page = metrics_text();
+            if (admin_extension_ != nullptr && admin_extension_->metrics_text) {
+                page += admin_extension_->metrics_text();
+            }
+            return page;
+        };
+        sources.ready = [this] {
+            return !shutting_down_ && (admin_extension_ == nullptr || !admin_extension_->ready ||
+                                       admin_extension_->ready());
+        };
+        if (admin_token_ != nullptr) {
+            sources.token = *admin_token_;
+            sources.unauthorized = [this] { note_admin_refusal(); };
+        }
+    } catch (const std::bad_alloc&) {
+        return fail(ErrorCode::ResourceExhausted, "server: out of memory");
+    }
+    return sources;
+}
+
 /// The admin listener, on loop 0 (ADR-0023 section 3). Its pages read what already exists: the
 /// counters, the live count and whether a shutdown has begun (a loop-0 flag, read on loop 0).
 Result<void> Server::start_admin() {
@@ -234,18 +249,11 @@ Result<void> Server::start_admin() {
     if (admin_token_ != nullptr && admin_token_->size() < kMinAdminTokenBytes) {
         return fail(ErrorCode::InvalidConfig, "admin: the token needs at least 32 bytes");
     }
-    AdminSources sources;
-    try {
-        sources.metrics_text = [this] { return metrics_text(); };
-        sources.ready = [this] { return !shutting_down_; };
-        if (admin_token_ != nullptr) {
-            sources.token = *admin_token_;
-            sources.unauthorized = [this] { note_admin_refusal(); };
-        }
-    } catch (const std::bad_alloc&) {
-        return fail(ErrorCode::ResourceExhausted, "server: out of memory");
+    auto sources = make_admin_sources();
+    if (!sources) {
+        return std::unexpected{sources.error()};
     }
-    auto endpoint = AdminEndpoint::create(main_->loop(), sys_, admin, std::move(sources));
+    auto endpoint = AdminEndpoint::create(main_->loop(), sys_, admin, std::move(*sources));
     if (!endpoint) {
         return std::unexpected{endpoint.error()};
     }
@@ -381,15 +389,22 @@ void Server::on_accept(Fd client, const Endpoint& peer) {
         }
         return;
     }
+    // A PROXY listener (ADR-0045 section 2) serves only its balancers: any other peer could name
+    // any address in a header, and cannot be served without one (the spec forbids guessing).
+    if (config_.proxy_protocol && !is_trusted_proxy(config_.proxy_protocol_from, peer)) {
+        refuse_untrusted_proxy_peer();
+        return;  // the descriptor is closed here, without a byte read
+    }
     // The connections together hold more than the budget (ADR-0040): shed the newcomer before it
     // takes a per-IP slot. A soft cap, so the connections that exist are not touched.
     if (buffered_.load(std::memory_order_relaxed) >= config_.max_buffered_bytes) {
         refuse_for_buffer_budget(std::move(client));
         return;
     }
-    // A trusted proxy (ADR-0029) takes no per-IP slot here: its clients are admitted by the
-    // connection once the upgrade request names them. The shard decides the same way on release.
-    if (ip_limits_ != nullptr && !is_trusted_proxy(config_.trusted_proxies, peer)) {
+    // A trusted proxy (ADR-0029) or a PROXY balancer (ADR-0045) takes no per-IP slot here: its
+    // clients are admitted by the connection once the upgrade request names them. The shard decides
+    // the same way on release.
+    if (ip_limits_ != nullptr && accept_takes_ip_slot(config_, peer)) {
         if (const Admission verdict = ip_limits_->admit(peer); verdict != Admission::Admitted) {
             refuse_for_ip_limit(std::move(client), verdict);
             return;
@@ -446,6 +461,20 @@ void Server::refuse_for_buffer_budget(Fd client) {
     static_cast<void>(
         sys_.send(client.get(), kAnswer503.data(), kAnswer503.size(), MSG_NOSIGNAL | MSG_DONTWAIT));
 }  // the descriptor is closed here
+
+/// A peer outside `proxy_protocol_from` on a PROXY listener (ADR-0045): counted, logged on the 1st,
+/// 2nd, 4th... time (a scanner must not flood the log), closed by the caller. No answer: the peer
+/// is not one of ours, and the stream would have had to start with a header.
+void Server::refuse_untrusted_proxy_peer() {
+    main_->metrics().add(Metric::RejectedProxyUntrusted);
+    const std::uint64_t total = main_->metrics().read(Metric::RejectedProxyUntrusted);
+    if ((total & (total - 1)) == 0) {
+        logger_.log(LogLevel::Warn,
+                    "proxy_untrusted",
+                    "server: a peer outside proxy_protocol_from reached the PROXY listener, "
+                    "closing it");
+    }
+}
 
 /// Give the descriptor to another loop. The task must be copyable, so the move-only Fd travels in
 /// a shared_ptr; if the task is never run (the loop is gone) the Fd is closed with it.

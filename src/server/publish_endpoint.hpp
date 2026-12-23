@@ -42,7 +42,9 @@ struct PublishDeps {
 /// property (amendment 2, item 4): the head is parsed and interpreted, then the token is compared
 /// in constant time, then the declared length is checked against `max_body_bytes`, and only then
 /// is a body buffer reserved; an unauthenticated peer can never make the daemon reserve memory.
-/// Everything is bounded: at most `max_connections` clients (more are accepted and closed), a head
+/// Everything is bounded: at most `max_connections` clients (when the port is full the oldest
+/// client that has not finished its head is dropped to make room, and if every slot is a publisher
+/// past the token check the newcomer is accepted and closed), a head
 /// of at most kMaxPublishHeadBytes, one deadline for the whole request, one non-blocking send per
 /// answer, one request per connection (bytes after the declared body are never read).
 ///
@@ -75,6 +77,7 @@ private:
     class Client;
     [[nodiscard]] Result<void> open();
     void on_accept(Fd client);
+    [[nodiscard]] bool make_room();
     void sweep();
     void retire(Client& client);
 

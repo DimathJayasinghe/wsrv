@@ -1,6 +1,6 @@
 # Release readiness: 1.0
 
-> **`1.1.1` is released** (2026-11-30, tag `v1.1.1`, after `v1.1.1-rc.1`; section 8 is its record). **`1.1.0` is released** (2026-11-28, tag `v1.1.0`, after `v1.1.0-rc.1`; section 7 is its record). **`1.0.0` is released** (2026-11-26, tag `v1.0.0`, GitHub release "Latest"). It was published first as release candidates (`v1.0.0-rc.1` to `-rc.3`); the final tag has the same sources as `-rc.3`. The checklists below are the record of how that decision was made and what was verified; the boxes still open in section 4 are the owner's or are planned for 1.0.1 or 1.x, not blockers of the release. What `1.0.0` freezes (the IPC protocol, the C ABI, the PHP API) is in the README.
+> **`1.2.0` is being released** (section 9 is its record). **`1.1.1` is released** (2026-11-30, tag `v1.1.1`, after `v1.1.1-rc.1`; section 8 is its record). **`1.1.0` is released** (2026-11-28, tag `v1.1.0`, after `v1.1.0-rc.1`; section 7 is its record). **`1.0.0` is released** (2026-11-26, tag `v1.0.0`, GitHub release "Latest"). It was published first as release candidates (`v1.0.0-rc.1` to `-rc.3`); the final tag has the same sources as `-rc.3`. The checklists below are the record of how that decision was made and what was verified; the boxes still open in section 4 are the owner's or are planned for 1.0.1 or 1.x, not blockers of the release. What `1.0.0` freezes (the IPC protocol, the C ABI, the PHP API) is in the README.
 
 What 1.0 claims, the evidence for each claim, what is known to be missing, and the checklist that decides it. Written at the end of M10 (2026-11-14). A claim without evidence in the right-hand column is not a claim.
 
@@ -127,3 +127,17 @@ A patch release for one fix, listed under Security in the CHANGELOG: the daemon 
 - [x] CHANGELOG `[Unreleased]` renamed to `[1.1.1]`; `CMakeLists.txt` and `Version.php` say `1.1.1`.
 
 Not blockers: the Docker Hub overview is pushed by the owner (`docker/HUB.md`). The image tags in the README, the examples and the Kubernetes manifest moved to `1.1.1` after the release existed.
+
+## 9. Release readiness: 1.2.0 (written 2026-12-23)
+
+A minor release: the independent audit's changes (ADR-0044, #139), JSON logs on stdout (ADR-0037 A1, #140), the PROXY protocol (ADR-0045, #142) and `wsrvd --check-config` (#143). It is reached through `1.2.0-rc.1` (a candidate first, the stable tag with the same sources). PR #141 (close-code metrics, DELIVERY.md, a manual long-fuzz workflow) is not in it: it waits for the owner. A box is ticked only with the evidence next to it.
+
+- [x] #142 and #143 squash-merged into `develop` after all their CI jobs passed. *2026-12-23: `d65a699` (#142) and `2e3e8bf` (#143); every job of both pull requests passed (gcc dev and release, clang with libc++, TSan and fuzz, clang-tidy, kind, smoke, php).*
+- [ ] The full suite on the final sources: GCC dev (ASan/UBSan), and the CI jobs (clang with libc++, TSan, fuzz, clang-tidy, release with LTO, kind, the PHP jobs) green on `develop` and on `main` after the merge.
+- [x] The PHP checks on the final sources: `php tests/run.php`, `interop.php`, `tcp_interop.php`, `pusher_interop.php` (the socket-id tag and the large connection numbers of ADR-0044 are new since the last Echo runs). *2026-12-23: the `php` label of `ctest --preset dev` (unit, interop, TCP interop, Pusher interop against a real `wsrvd`), part of 1745 of 1745 tests passing on the release-prep sources, PHP 8.5.*
+- [x] Autobahn|Testsuite on the final sources, plain and over `wss://`: 0 FAILED. *2026-12-23, the tree of `2e3e8bf`: 517 cases each, 0 FAILED; over `wss://` 507 OK, 7 NON-STRICT, 3 INFORMATIONAL (the exclusions of `tests/autobahn/EXCLUDED.md`); the dev image rebuilt under native Docker.*
+- [ ] `1.2.0-rc.1` verified from its published artifacts: `SHA256SUMS`, `gh attestation verify`, `cosign verify`, the image starts, becomes healthy and answers a handshake (101 for the allowed origin, 403 for another), `latest` unchanged, Packagist lists the candidate.
+- [ ] `v1.2.0` verified the same way; `latest` moves to it.
+- [ ] After the release: README status and the image tags in the README and the examples move to `1.2.0` (the Kubernetes manifest and the OPERATIONS 2.5 example already name it, because they set a key 1.1.1 refuses).
+
+Known and stated (not blockers): the Laravel 13 run and the browser runs of LARAVEL_ECHO section 9 are by hand and were last done for 1.1.1; the PROXY protocol was tested against the specification's formats and a TLS client, not against a real AWS NLB or HAProxy.

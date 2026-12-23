@@ -66,6 +66,13 @@ public:
     /// Error{InvalidConfig}, or another startup error; start_error() then explains it.
     [[nodiscard]] Result<void> start();
 
+    /// Everything start() checks before it opens a socket or starts a thread, for a server that
+    /// will not be started (`wsrvd --check-config`, ROADMAP D1): the publish settings, the TLS
+    /// files (loaded, then kept only by this object), and the server's judgement of the settings
+    /// (ServerBuilder::check). Not checked: binding the ports and the descriptor limit.
+    /// @return the error start() would return for a bad setting; start_error() then explains it.
+    [[nodiscard]] Result<void> check();
+
     /// Begin a graceful shutdown. Fine before start, after the end, and more than once.
     [[nodiscard]] Result<void> stop();
 
@@ -73,6 +80,11 @@ public:
     [[nodiscard]] std::uint16_t port() const noexcept {
         return port_.load();
     }
+    /// Lines for `/metrics` and a condition for `/readyz` from the program that embeds the server
+    /// (see AdminExtension; `wsrvd` uses it to say whether its application is connected). Only
+    /// before start(); the functions run on the I/O thread and must not block.
+    /// @return Error{InvalidArgument} once started.
+    [[nodiscard]] Result<void> set_admin_extension(AdminExtension extension);
     /// The admin listener's bound port (ADR-0023); 0 when it is off or before a successful start.
     [[nodiscard]] std::uint16_t admin_port() const noexcept {
         return admin_port_.load();
@@ -156,6 +168,9 @@ private:
     };
 
     void io_thread_main(std::promise<Started>& ready);
+    [[nodiscard]] std::unique_ptr<Server> build_server();
+    /// The builder build_server() builds from: every setting, the publish sources, the hooks.
+    void configure(ServerBuilder& builder);
     /// Load the certificate when TLS was asked for. Runs in start(), before the thread exists, so
     /// a bad setup is reported by start() and nothing is listening yet.
     [[nodiscard]] Result<void> prepare_tls();
@@ -170,8 +185,10 @@ private:
     LinuxSyscalls sys_;
     SteadyClock clock_;
     SystemWallClock wall_;
-    Fd log_fd_;  ///< a private copy of stderr, taken in create(), before any socket exists
-    StreamLogger logger_;  ///< writes to log_fd_, level from the configuration (ADR-0037)
+    Fd log_fd_;  ///< a private copy of stderr (or stdout), taken in create(), before any socket
+                 ///< exists
+    StreamLogger
+        logger_;  ///< writes to log_fd_, level, format and stream from the configuration (ADR-0037)
     std::unique_ptr<HostBridge> bridge_;
     std::unique_ptr<TlsState> tls_;  // null = plain TCP; set in start(), before the I/O thread
 
@@ -181,6 +198,8 @@ private:
     std::atomic<std::uint16_t> admin_port_{0};
     std::atomic<std::uint16_t> publish_port_{0};
     PublishSources publish_sources_;  // the token and the action; lives as long as the server
+    AdminExtension
+        admin_extension_;  // set before start(), read by the I/O thread (audit finding G1)
     std::string start_error_;
     // A pointer so that a forked child can abandon it: it names a thread that exists only in the
     // parent, so the child must neither join nor destroy it (destroying a joinable thread aborts).

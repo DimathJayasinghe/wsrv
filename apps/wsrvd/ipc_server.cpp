@@ -55,19 +55,6 @@ constexpr std::uint16_t kCloseServiceRestart = 1012;
 constexpr std::size_t kAnswerReserve = 16384;
 constexpr int kStatusUnavailable = 503;
 
-/// 127.0.0.0/8 or ::1: an address only this machine can reach.
-bool is_loopback(const Endpoint& endpoint) noexcept {
-    if (!endpoint.v6) {
-        return endpoint.address[0] == 127;
-    }
-    for (std::size_t i = 0; i + 1 < endpoint.address.size(); ++i) {
-        if (endpoint.address[i] != 0) {
-            return false;
-        }
-    }
-    return endpoint.address.back() == 1;
-}
-
 Result<IpcListener> open_listener(ISyscalls& sys, const IpcServerConfig& config) {
     if (config.tcp) {
         Result<TcpListener> tcp = TcpListener::open(
@@ -307,6 +294,7 @@ private:
                 return;
             }
             state_ = State::Ready;
+            server_.application_flag_->store(true, std::memory_order_release);
             server_.note(LogLevel::Info, "app_connected", "ipc: application connected");
             peer_minor_ = outcome.peer_minor;
             if (hello_timer_) {
@@ -686,6 +674,7 @@ IpcServer::IpcServer(Key /*unused*/,
       listener_{std::move(listener)} {}
 
 IpcServer::~IpcServer() {
+    application_flag_->store(false, std::memory_order_release);  // a reader that outlives us must not see "up"
     epoch_.reset();  // tasks already queued for this server become no-ops
     if (retry_) {
         loop_.cancel(*retry_);
@@ -773,6 +762,7 @@ void IpcServer::refuse_oversized(const HostEvent& question) noexcept {
 }
 
 void IpcServer::application_lost(bool stalled) noexcept {
+    application_flag_->store(false, std::memory_order_release);
     open_intake(false);  // first: no new question may go to an application that is gone
     relay_.detach();
     if (relay_.stale_count() == 0) {

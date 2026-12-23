@@ -116,14 +116,14 @@ Result<IpNet> parse_ip_net(std::string_view text) {
     const std::string_view address = text.substr(0, slash);
     const Result<Endpoint> parsed = parse_endpoint(address, 0);
     if (!parsed) {
-        return fail(ErrorCode::InvalidConfig, "trusted_proxy: not an address or range");
+        return fail(ErrorCode::InvalidConfig, "not an address or CIDR range");
     }
     const unsigned family_bits = parsed->v6 ? 128U : 32U;
     unsigned prefix = family_bits;
     if (slash != std::string_view::npos) {
         const std::optional<unsigned> number = canonical_number(text.substr(slash + 1), 3);
         if (!number || *number > family_bits) {
-            return fail(ErrorCode::InvalidConfig, "trusted_proxy: bad prefix length");
+            return fail(ErrorCode::InvalidConfig, "bad CIDR prefix length");
         }
         prefix = *number;
     }
@@ -131,6 +131,15 @@ Result<IpNet> parse_ip_net(std::string_view text) {
     net.address = widen(*parsed);
     net.prefix = static_cast<std::uint8_t>(parsed->v6 ? prefix : 96U + prefix);
     return net;
+}
+
+bool covers_every_address(const IpNet& net) noexcept {
+    Wide any_ipv4{};  // ::ffff:0.0.0.0
+    any_ipv4[10] = 0xFF;
+    any_ipv4[11] = 0xFF;
+    constexpr unsigned kMappedPrefix = 96;
+    return net.prefix == 0 ||
+           (net.prefix <= kMappedPrefix && prefix_matches(any_ipv4, net.address, net.prefix));
 }
 
 bool is_trusted_proxy(const std::vector<IpNet>& trusted, const Endpoint& peer) noexcept {

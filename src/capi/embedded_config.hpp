@@ -2,6 +2,7 @@
 #pragma once
 
 #include "base/error.hpp"
+#include "base/log_format.hpp"
 #include "base/logger.hpp"
 #include "server/broker.hpp"
 #include "server/config.hpp"
@@ -45,6 +46,12 @@ namespace detail {
 }
 }  // namespace detail
 
+/// Which of the process's standard streams the log goes to (ADR-0037 amendment A1). Stderr is what
+/// systemd and a terminal expect; some container log collectors mark everything on stderr as an
+/// error, and stdout is then where an `info` line belongs. Never a file: Docker and Kubernetes
+/// collect, rotate and ship the streams, and a file would need reopening and permissions.
+enum class LogStream : std::uint8_t { Stderr, Stdout };
+
 /// The settings a host can give an embedded server, as text key/value pairs (ADR-0016 section 6).
 /// Text keys are the one configuration shape every binding can express without sharing any C++
 /// type, and a key is never removed or changes meaning, so adding settings is always compatible.
@@ -54,11 +61,15 @@ namespace detail {
 /// EventQueue::create() validate once, so the rules live in one place each.
 ///
 /// Keys: listen_host, listen_port, threads, allow_origin (repeatable), allow_missing_origin,
-/// log_level (error, warn, info, debug; default info) and log_peer (default false; ADR-0037),
+/// log_level (error, warn, info, debug; default info), log_peer (default false; ADR-0037),
+/// log_format (logfmt, json; default logfmt) and log_stream (stderr, stdout; default stderr;
+/// ADR-0037 amendment A1),
 /// max_message_size, max_connections, max_connections_per_ip (default 100) and
 /// max_new_connections_per_ip_per_second (default 50), both 0 = no limit (ADR-0021),
 /// trusted_proxy (repeatable address or CIDR, at most 64) and client_ip_header (default
-/// X-Forwarded-For): the client address behind a reverse proxy (ADR-0029),
+/// X-Forwarded-For): the client address behind a reverse proxy (ADR-0029), proxy_protocol (bool,
+/// off) and proxy_protocol_from (repeatable address or CIDR, at most 64, required with it): a
+/// PROXY v1/v2 header on every connection, from those balancers only (ADR-0045),
 /// shutdown_grace_ms, event_queue_events, event_queue_bytes, and for the handshake hook (ADR-0018):
 /// handshake_hook (bool, off), handshake_forward_header (repeatable header name),
 /// handshake_decision_timeout_ms (> 0), max_pending_handshakes (> 0). max_pending_send_bytes
@@ -113,6 +124,15 @@ public:
     /// info).
     [[nodiscard]] LogLevel log_level() const noexcept {
         return log_level_;
+    }
+    /// How a log record becomes a line (`log_format`: logfmt or json; default logfmt, the format of
+    /// 1.0 and 1.1; ADR-0037 amendment A1).
+    [[nodiscard]] LogFormat log_format() const noexcept {
+        return log_format_;
+    }
+    /// Which standard stream the log goes to (`log_stream`: stderr or stdout; default stderr).
+    [[nodiscard]] LogStream log_stream() const noexcept {
+        return log_stream_;
     }
     /// The admin listener (ADR-0023): on only once a port was given.
     [[nodiscard]] bool admin_requested() const noexcept {
@@ -191,6 +211,12 @@ public:
     /// The publish endpoint (ADR-0028): on only once publish_port was given, and then it needs the
     /// broker and a token. The token is deliberately NOT a key: it cannot come from a config file,
     /// a command line or the C ABI's string settings, only from set_publish_token().
+    /// True when the operator gave `first_connection_id`; otherwise the embedded server starts the
+    /// connection numbers at a random point (ADR-0044) so that a number is not handed out again by
+    /// the next run.
+    [[nodiscard]] bool first_connection_id_set() const noexcept {
+        return first_connection_id_set_;
+    }
     [[nodiscard]] bool publish_requested() const noexcept {
         return publish_port_.has_value();
     }
@@ -232,12 +258,15 @@ private:
     [[nodiscard]] Result<void> add_allow_origin(std::string_view value);
     [[nodiscard]] Result<void> set_allow_missing_origin(std::string_view value);
     [[nodiscard]] Result<void> set_log_level(std::string_view value);
+    [[nodiscard]] Result<void> set_log_format(std::string_view value);
+    [[nodiscard]] Result<void> set_log_stream(std::string_view value);
     [[nodiscard]] Result<void> set_log_peer(std::string_view value);
     [[nodiscard]] Result<void> set_max_message_size(std::string_view value);
     [[nodiscard]] Result<void> set_max_frame_payload(std::string_view value);
     [[nodiscard]] Result<void> set_max_fragments(std::string_view value);
     [[nodiscard]] Result<void> set_max_data_frames_per_second(std::string_view value);
     [[nodiscard]] Result<void> set_max_connections(std::string_view value);
+    [[nodiscard]] Result<void> set_first_connection_id(std::string_view value);
     [[nodiscard]] Result<void> set_admin_host(std::string_view value);
     [[nodiscard]] Result<void> set_admin_port(std::string_view value);
     [[nodiscard]] Result<void> set_max_connections_per_ip(std::string_view value);
@@ -249,6 +278,8 @@ private:
     [[nodiscard]] Result<void> add_handshake_forward_header(std::string_view value);
     [[nodiscard]] Result<void> add_trusted_proxy(std::string_view value);
     [[nodiscard]] Result<void> set_client_ip_header(std::string_view value);
+    [[nodiscard]] Result<void> set_proxy_protocol(std::string_view value);
+    [[nodiscard]] Result<void> add_proxy_protocol_from(std::string_view value);
     [[nodiscard]] Result<void> set_handshake_decision_timeout_ms(std::string_view value);
     [[nodiscard]] Result<void> set_max_pending_handshakes(std::string_view value);
     [[nodiscard]] Result<void> set_max_pending_send_bytes(std::string_view value);
@@ -274,7 +305,9 @@ private:
     // Ordered by size, largest first, so the padding analyzer is satisfied (ServerConfig and the
     // strings first, the small integers and flags last).
     ServerConfig server_;
-    LogLevel log_level_ = LogLevel::Info;  ///< ADR-0037: the logger's filter, not the server's
+    LogLevel log_level_ = LogLevel::Info;       ///< ADR-0037: the logger's filter, not the server's
+    LogFormat log_format_ = LogFormat::Logfmt;  ///< amendment A1: the line format
+    LogStream log_stream_ = LogStream::Stderr;  ///< amendment A1: where the lines go
     BrokerConfig broker_;
     EventQueueConfig queue_;
     std::vector<TlsSniSetting> tls_sni_;
@@ -289,6 +322,8 @@ private:
     std::optional<std::uint16_t> admin_port_;    // set = the admin listener is on
     std::optional<std::uint16_t> publish_port_;  // set = the publish listener is on
     std::uint16_t port_ = 0;
+    bool first_connection_id_set_ =
+        false;  ///< first_connection_id was given: the server must not pick a random one
     bool queue_events_set_ = false;  ///< event_queue_events was given: queue() must not derive it
     bool queue_bytes_set_ = false;   ///< event_queue_bytes was given: queue() must not derive it
     bool handshake_hook_ = false;

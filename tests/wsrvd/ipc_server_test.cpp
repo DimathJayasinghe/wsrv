@@ -87,6 +87,7 @@ public:
                     const std::lock_guard<std::mutex> lock{mutex_};
                     loop_ = loop->get();
                     endpoint_ = (*server)->tcp_endpoint();
+                    application_flag_ = (*server)->application_flag();
                 }
                 started.set_value(std::nullopt);
                 const wsrv::Result<void> ran = (*loop)->run();
@@ -126,6 +127,11 @@ public:
         const std::lock_guard<std::mutex> lock{mutex_};
         return loop_ != nullptr && loop_->post(std::move(task)).has_value();
     }
+    /// What /readyz and the metrics read: is an application connected (audit finding G1).
+    [[nodiscard]] std::shared_ptr<const std::atomic<bool>> application_flag() const {
+        const std::lock_guard<std::mutex> lock{mutex_};
+        return application_flag_;
+    }
     /// The TCP address actually bound (the real port when 0 was asked); nothing for a Unix socket.
     [[nodiscard]] std::optional<wsrv::Endpoint> endpoint() const {
         const std::lock_guard<std::mutex> lock{mutex_};
@@ -135,8 +141,9 @@ public:
 private:
     std::thread thread_;
     mutable std::mutex mutex_;
-    EventLoop* loop_ = nullptr;               // guarded by mutex_
-    std::optional<wsrv::Endpoint> endpoint_;  // guarded by mutex_
+    EventLoop* loop_ = nullptr;                                  // guarded by mutex_
+    std::optional<wsrv::Endpoint> endpoint_;                     // guarded by mutex_
+    std::shared_ptr<const std::atomic<bool>> application_flag_;  // guarded by mutex_
     std::optional<ErrorCode> failure_;
 };
 
@@ -954,6 +961,40 @@ TEST_F(IpcServerTest, WhenTheApplicationDisconnectsItsConnectionsLoseTheirSubscr
         [&] { return !backend.commands_of(RecordedCommand::Kind::DropSubscriptions).empty(); }));
     EXPECT_EQ(backend.commands_of(RecordedCommand::Kind::DropSubscriptions)[0].conn, 7U);
     EXPECT_TRUE(backend.commands_of(RecordedCommand::Kind::Close).empty());
+}
+
+// Audit finding G1: an operator needs to see that the application is gone (a crashed PHP worker
+// leaves a daemon that is alive, listening and, to every probe, healthy).
+TEST_F(IpcServerTest, TheApplicationFlagIsUpExactlyWhileAnApplicationHasBeenAccepted) {
+    IpcServerConfig c = config();
+    c.restart_grace = 60s;  // out of the way
+    const RunningServer server{sys, backend, c};
+    const auto flag = server.application_flag();
+    ASSERT_TRUE(flag);
+    EXPECT_FALSE(flag->load()) << "nobody has connected yet";
+    {
+        const auto app = connect_ready(path());
+        EXPECT_TRUE(eventually([&] { return flag->load(); }));
+    }
+    EXPECT_TRUE(eventually([&] { return !flag->load(); })) << "the application went away";
+    const auto second = connect_when_free(path());
+    ASSERT_TRUE(second);
+    EXPECT_TRUE(eventually([&] { return flag->load(); })) << "and a new one is up again";
+}
+
+TEST_F(IpcServerTest, AConnectionThatIsRefusedNeverRaisesTheApplicationFlag) {
+    IpcServerConfig c = config();
+    c.token = "right-token-right-token-right-token";
+    const RunningServer server{sys, backend, c};
+    const auto flag = server.application_flag();
+    ASSERT_TRUE(flag);
+    Client stranger{path()};
+    stranger.send_hello("wrong-token-wrong-token-wrong-token");
+    const auto refusal = stranger.receive();
+    ASSERT_TRUE(refusal);
+    EXPECT_NE(refusal->kind, Reply::Kind::HelloOk);
+    std::this_thread::sleep_for(100ms);
+    EXPECT_FALSE(flag->load());
 }
 
 TEST_F(IpcServerTest, ANewApplicationNeverSeesTheTrafficOfConnectionsItWasNotToldAbout) {

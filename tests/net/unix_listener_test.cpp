@@ -207,6 +207,30 @@ TEST_F(UnixListenerTest, RefusesAWorldWritableDirectoryEvenWithTheStickyBit) {
     EXPECT_EQ(listener.error().code, ErrorCode::InvalidConfig);
 }
 
+TEST_F(UnixListenerTest, CheckJudgesThePathAndTheDirectoryLikeOpenAndTouchesNothing) {
+    // `wsrvd --check-config` (ROADMAP D1): the refusal open() would give, without a socket.
+    EXPECT_TRUE(UnixListener::check(sys, dir.file("ipc.sock")).has_value());
+    ASSERT_EQ(::chmod(dir.path().c_str(), 01777), 0);
+    const auto checked = UnixListener::check(sys, dir.file("ipc.sock"));
+    ASSERT_FALSE(checked.has_value());
+    EXPECT_EQ(checked.error(), UnixListener::open(sys, config()).error());
+    EXPECT_EQ(sys.calls(Call::Bind), 0U);
+    EXPECT_EQ(sys.calls(Call::Socket), 0U);
+    EXPECT_FALSE(UnixListener::check(sys, std::string(200, 'x')).has_value()) << "too long";
+}
+
+TEST_F(UnixListenerTest, CheckRefusesAFileOrADirectoryAtThePathAsOpenDoes) {
+    // A directory is what a container bind mount creates for a path that does not exist yet.
+    { std::ofstream{dir.file("file.sock")} << "x"; }
+    ASSERT_EQ(::mkdir(dir.file("dir.sock").c_str(), 0700), 0);
+    for (const char* name : {"file.sock", "dir.sock"}) {
+        const auto checked = UnixListener::check(sys, dir.file(name));
+        ASSERT_FALSE(checked.has_value()) << name;
+        EXPECT_EQ(checked.error(), UnixListener::open(sys, config(name)).error()) << name;
+    }
+    EXPECT_EQ(sys.calls(Call::Socket), 0U);
+}
+
 TEST_F(UnixListenerTest, AGroupReadableButNotWritableDirectoryIsFine) {
     ASSERT_EQ(::chmod(dir.path().c_str(), 0755), 0);
     EXPECT_TRUE(UnixListener::open(sys, config()).has_value());

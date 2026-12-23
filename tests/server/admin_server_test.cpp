@@ -9,6 +9,7 @@
 
 #include <gtest/gtest.h>
 
+#include <atomic>
 #include <chrono>
 #include <memory>
 #include <string>
@@ -192,27 +193,53 @@ TEST(AdminServer, AnOversizedHeadIsAnswered400AndClosed) {
     EXPECT_EQ(answer.rfind("HTTP/1.1 400 ", 0), 0U) << answer;
 }
 
-TEST(AdminServer, OnlyAFewClientsAreServedAtOnceTheRestAreClosed) {
+// Audit finding F2: with refuse-the-newcomer, `admin_max_connections` silent clients that have sent
+// nothing keep every probe out for as long as they reconnect (the deadline is 5 s), and an
+// orchestrator that cannot get `/healthz` answered restarts a healthy server. A full port now
+// makes room for the newcomer by dropping the OLDEST client; no client here has earned a slot
+// (there is no credential to give before the request is read), so age is the fair rule.
+TEST(AdminServer, AFullPortMakesRoomForANewcomerByDroppingTheOldestClient) {
     SilentFactory factory;
     wsrv::ServerBuilder builder = with_admin(factory);
     builder.config().admin_max_connections = 2;
     RunningServer running{builder};
     const std::uint16_t port = running.server().admin_endpoint()->port;
-    Raw first{port};
-    Raw second{port};
-    ASSERT_TRUE(first.connected());
-    ASSERT_TRUE(second.connected());
-    std::this_thread::sleep_for(100ms);  // both are registered with the loop
-    Raw third{port};
-    ASSERT_TRUE(third.connected());
+    Raw oldest{port};
+    Raw newer{port};
+    ASSERT_TRUE(oldest.connected());
+    ASSERT_TRUE(newer.connected());
+    std::this_thread::sleep_for(100ms);  // both are registered with the loop, neither has spoken
+
+    // A probe arrives while both slots are held by silent clients: it is served.
+    EXPECT_EQ(get(port, "GET /healthz HTTP/1.1\r\n\r\n").rfind("HTTP/1.1 200 OK\r\n", 0), 0U);
+
     bool closed = false;
-    const std::string nothing = third.read_all(closed, 2s);
-    EXPECT_TRUE(closed) << "over the limit: closed at once";
+    const std::string nothing = oldest.read_all(closed, 2s);
+    EXPECT_TRUE(closed) << "the oldest silent client made room and was dropped";
     EXPECT_TRUE(nothing.empty());
 
-    first.send("GET /healthz HTTP/1.1\r\n\r\n");  // the two that were admitted still work
-    const std::string served = first.read_all(closed);
-    EXPECT_EQ(served.rfind("HTTP/1.1 200 OK\r\n", 0), 0U);
+    newer.send("GET /healthz HTTP/1.1\r\n\r\n");  // the newer silent client kept its slot
+    EXPECT_EQ(newer.read_all(closed).rfind("HTTP/1.1 200 OK\r\n", 0), 0U);
+}
+
+TEST(AdminServer, ASteadyStreamOfSilentClientsDoesNotKeepProbesOut) {
+    SilentFactory factory;
+    wsrv::ServerBuilder builder = with_admin(factory);
+    builder.config().admin_max_connections = 4;
+    RunningServer running{builder};
+    const std::uint16_t port = running.server().admin_endpoint()->port;
+    std::vector<std::unique_ptr<Raw>> attackers;
+    int refused = 0;
+    for (int round = 0; round < 40; ++round) {
+        for (int i = 0; i < 4; ++i) {  // the attacker refills every slot before each probe
+            attackers.push_back(std::make_unique<Raw>(port));
+        }
+        std::this_thread::sleep_for(10ms);
+        if (get(port, "GET /healthz HTTP/1.1\r\n\r\n").rfind("HTTP/1.1 200 OK\r\n", 0) != 0) {
+            ++refused;
+        }
+    }
+    EXPECT_EQ(refused, 0) << "every probe was served although the port was full each time";
 }
 
 TEST(AdminServer, AFinishedRequestFreesItsSlot) {
@@ -255,6 +282,50 @@ const std::string kAdminToken =
 
 std::string metrics_request(const std::string& header = {}) {
     return "GET /metrics HTTP/1.1\r\nHost: wsrvd\r\n" + header + "\r\n";
+}
+
+// Audit finding G1: the daemon's health pages said nothing about the one thing a sidecar cannot
+// work without, the application on the other end of its IPC link. The host that owns the server
+// (wsrvd) may add lines to `/metrics` and may hold `/readyz` back; `/healthz` is liveness and never
+// changes.
+TEST(AdminServerExtension, ItsMetricLinesAreAppendedAndItsReadinessIsAndedWithTheServers) {
+    SilentFactory factory;
+    std::atomic<bool> up{true};
+    wsrv::AdminExtension extension;
+    extension.metrics_text = [&up] {
+        return std::string{
+                   "# HELP wsrv_test_flag A flag the host owns.\n# TYPE wsrv_test_flag gauge\n"
+                   "wsrv_test_flag "} +
+               (up.load() ? "1\n" : "0\n");
+    };
+    extension.ready = [&up] { return up.load(); };
+    wsrv::ServerBuilder builder = with_admin(factory);
+    builder.admin_extension(extension);
+    RunningServer running{builder};
+    const std::uint16_t port = running.server().admin_endpoint()->port;
+
+    const std::string metrics = get(port, "GET /metrics HTTP/1.1\r\n\r\n");
+    EXPECT_NE(metrics.find("wsrv_connections_current"), std::string::npos)
+        << "the server's own lines stay";
+    EXPECT_NE(metrics.find("\nwsrv_test_flag 1\n"), std::string::npos) << metrics;
+    EXPECT_EQ(get(port, "GET /readyz HTTP/1.1\r\n\r\n").rfind("HTTP/1.1 200 OK\r\n", 0), 0U);
+
+    up = false;
+    EXPECT_NE(get(port, "GET /metrics HTTP/1.1\r\n\r\n").find("\nwsrv_test_flag 0\n"),
+              std::string::npos);
+    EXPECT_EQ(get(port, "GET /readyz HTTP/1.1\r\n\r\n").rfind("HTTP/1.1 503 ", 0), 0U)
+        << "the host says it is not ready";
+    EXPECT_EQ(get(port, "GET /healthz HTTP/1.1\r\n\r\n").rfind("HTTP/1.1 200 OK\r\n", 0), 0U)
+        << "liveness is the process, not the host's readiness";
+}
+
+TEST(AdminServerExtension, WithoutOneThePagesAreWhatTheyWere) {
+    SilentFactory factory;
+    wsrv::ServerBuilder builder = with_admin(factory);
+    RunningServer running{builder};
+    const std::uint16_t port = running.server().admin_endpoint()->port;
+    EXPECT_EQ(get(port, "GET /readyz HTTP/1.1\r\n\r\n").rfind("HTTP/1.1 200 OK\r\n", 0), 0U);
+    EXPECT_EQ(get(port, "GET /metrics HTTP/1.1\r\n\r\n").find("wsrv_test_flag"), std::string::npos);
 }
 
 TEST(AdminServerToken, MetricsNeedTheTokenAndTheProbesDoNot) {

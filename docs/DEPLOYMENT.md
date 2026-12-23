@@ -33,6 +33,8 @@ Everything is a key. Put it where your platform keeps configuration:
 | A config file | `--config=/etc/wsrv/wsrvd.conf`, lines `key = value` |
 | Flags | `--max-connections=20000` |
 
+Before you deploy, run the same settings with **`wsrvd --check-config`** (add it to the command line, keep the environment): it prints the values in effect after all three layers, secrets as `<set>`, and what a start would warn about, opens nothing, and exits 1 with the reason if a start would refuse the configuration (OPERATIONS section 7).
+
 Precedence: **environment, then `--config` and flags in order; later wins.** A repeatable key (`allow_origin`, `trusted_proxy`, `handshake_forward_header`, `tls_sni`) takes a comma list in one variable. An empty variable counts as unset; an **unknown `WSRVD_*` variable stops the start** and names itself, so a typo cannot silently weaken a setting. **Secrets are never environment variables**: put each token in a file (mode 0600) and name the file (`ipc_token_file`, `publish_token_file`); Kubernetes mounts these from a Secret.
 
 The settings most deployments need:
@@ -45,12 +47,12 @@ The settings most deployments need:
 | `admin_port`, `admin_token_file` | `/healthz`, `/readyz` and `/metrics` (loopback, no authentication by default); `admin_token_file` makes `/metrics` need a bearer token, for an admin port a scraper reaches over a network (OPERATIONS 3.1). |
 | `broker`, `publish_port`, `publish_token_file` | Rooms and HTTP publishing from other processes. |
 | `tls_cert`, `tls_key` | TLS on `wsrvd` itself; or terminate TLS at the proxy and leave these out. |
-| `log_level`, `log_peer` | One structured line per event on stderr (`docker logs`, `kubectl logs`, `journalctl -u wsrvd`), at `info` by default; the client address is left out unless `log_peer` is on (OPERATIONS 2). |
+| `log_level`, `log_peer`, `log_format`, `log_stream` | One structured line per event on stderr (`docker logs`, `kubectl logs`, `journalctl -u wsrvd`), at `info` by default; the client address is left out unless `log_peer` is on. For a log collector set `log_format = json` (one JSON object per line) and, if it treats stderr as an error, `log_stream = stdout`; rotate at the platform (Docker `max-size`/`max-file`, which the example compose files set) (OPERATIONS 2.5). |
 
 ## 3. Health
 
 - **`wsrvd --healthcheck`** exits 0 when the running daemon is fine: with an admin port it asks `GET /healthz`, otherwise it connects to the WebSocket port and the IPC socket. It reads the same environment as the daemon. The container image declares it as its `HEALTHCHECK`, so `docker ps` shows `healthy`.
-- **`/readyz`** (admin port) is 200 while serving and 503 while shutting down: use it as the readiness probe so a terminating instance leaves the balancer first.
+- **`/readyz`** (admin port) is 200 while serving and 503 while shutting down: use it as the readiness probe so a terminating instance leaves the balancer first. Add `ready_requires_application = true` (`WSRVD_READY_REQUIRES_APPLICATION=true`) where a load balancer can send a browser to another daemon: `/readyz` is then also 503 while no application is connected, so a daemon whose PHP worker has crashed is taken out of rotation instead of holding browsers it cannot serve. Leave `/healthz` as the liveness probe: it does not depend on the worker, and restarting the daemon would not bring the worker back. Alert on `wsrv_ipc_application_connected == 0` for longer than a worker restart takes.
 - **`/metrics`** is Prometheus text (OPERATIONS 3).
 
 ## 4. Starting and stopping
@@ -92,7 +94,9 @@ app.example.com {
 }
 ```
 
-**Traefik, Envoy, HAProxy, AWS ALB and other proxies:** all upgrade WebSockets; keep their idle timeout above 30 s (ALB's default of 60 s is fine) and make sure they append the client to `X-Forwarded-For`. Then set `WSRVD_TRUSTED_PROXY` to their address range. A PROXY-protocol-only TCP balancer is not supported yet: raise the per-IP limits instead (ADR-0029 section 6).
+**Traefik, Envoy, HAProxy, AWS ALB and other proxies:** all upgrade WebSockets; keep their idle timeout above 30 s (ALB's default of 60 s is fine) and make sure they append the client to `X-Forwarded-For`. Then set `WSRVD_TRUSTED_PROXY` to their address range.
+
+**A TCP load balancer** (AWS NLB, HAProxy in `mode tcp`, nginx `stream`, TLS passthrough to `wsrvd`) cannot add a header. Turn on its PROXY protocol and set `WSRVD_PROXY_PROTOCOL=true` with `WSRVD_PROXY_PROTOCOL_FROM` set to the balancers' addresses (not `WSRVD_TRUSTED_PROXY`, which is for HTTP proxies; on AWS also turn client-IP preservation off); switch both ends together, because each refuses the other's traffic otherwise (OPERATIONS 1.2.4, ADR-0045).
 
 Match `allow_origin` to the page's origin as the browser sends it (`https://app.example.com`), not to the proxy.
 
@@ -126,7 +130,7 @@ Rooms and subscriptions live inside each `wsrvd`. To reach every subscriber, **p
 - [ ] `trusted_proxy` is your proxy; per-IP limits are on (not `0`).
 - [ ] The IPC socket directory is mode 0700 and the worker runs as the daemon's user.
 - [ ] The publish port and the admin port are not reachable from outside.
-- [ ] Your log collection reads the container's or unit's stderr, and an alert exists for `level=error` and for a burst of `event=app_rejected` (OPERATIONS 2.3). The default does not log client addresses; decide whether you want `log_peer`.
+- [ ] Your log collection reads the container's or unit's output (JSON with `log_format = json` if it parses structured lines; `log_stream = stdout` if it marks stderr as an error), the Docker log driver has `max-size` and `max-file` set (the default driver never rotates), and an alert exists for `level=error` and for a burst of `event=app_rejected` (OPERATIONS 2.3). The default does not log client addresses; decide whether you want `log_peer`.
 - [ ] The healthcheck/readiness probe is wired; `SIGTERM` reaches the daemon (not a shell wrapper).
 - [ ] Clients reconnect with backoff (`clients/js`, or your own loop); the worker runs under `Supervisor` and your process supervisor restarts it.
 - [ ] `max_connections` is below the descriptor limit and the memory you have.
