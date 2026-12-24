@@ -125,7 +125,7 @@ WSRV_API void wsrv_config_free(wsrv_config *config); /* NULL is fine */
  *                        a proxy the per-IP limits and the peer address in events are the client's.
  *   client_ip_header     the header naming the client, default "X-Forwarded-For" (read as a list,
  *                        rightmost untrusted entry); "Forwarded" is read as RFC 7239, the same
- *                        walk over its for= nodes (since the release after 1.2.0; no new key, so
+ *                        walk over its for= nodes (since wsrv 1.3; no new key, so
  *                        the ABI minor is unchanged); any other name is read as one address.
  *   proxy_protocol       (1.2) "true": every connection must begin with a PROXY protocol header,
  *                        v1 or v2, from a peer inside proxy_protocol_from (required); other peers

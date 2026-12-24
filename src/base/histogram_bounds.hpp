@@ -14,7 +14,8 @@ using HistogramBounds = std::array<std::uint64_t, kHistogramBounds>;
 
 // These are a public contract: dashboards and alerts are written against the `le` values.
 
-/// wsrv_handshake_seconds: accept to `101`, TLS and the application's hook included.
+/// wsrv_handshake_seconds: a loop taking the connection to `101`, TLS and the application's hook
+/// included.
 inline constexpr HistogramBounds kHandshakeBoundsMicros{
     1'000, 5'000, 10'000, 25'000, 50'000, 75'000, 100'000, 250'000, 1'000'000, 5'000'000};
 

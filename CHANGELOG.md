@@ -6,6 +6,10 @@ Known gaps are listed in [docs/RELEASE.md](docs/RELEASE.md). `0.1.0-rc.1` and `0
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-12-24
+
+Reached through `1.3.0-rc.1`; the final tag has the same sources. Upgrade notes: [docs/UPGRADING.md](docs/UPGRADING.md).
+
 ### Added
 - **Latency and backlog metrics** (ADR-0046, ROADMAP R3; experimental): histograms `wsrv_handshake_seconds`, `wsrv_loop_lag_seconds` and `wsrv_outbound_queue_bytes`, and in `wsrvd` the gauges `wsrv_ipc_events_pending` and `wsrv_ipc_output_bytes` (how far behind the PHP worker is). No new setting and no C ABI change.
 - The `fuzz-long` workflow also runs weekly (10 minutes a target, on `develop`), and the PHP client's frame decoder and Handshake parser have a seeded mutation fuzzer (`bindings/php/tests/fuzz_decoder.php`).
