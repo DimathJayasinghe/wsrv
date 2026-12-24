@@ -6,7 +6,7 @@ Known gaps are listed in [docs/RELEASE.md](docs/RELEASE.md). `0.1.0-rc.1` and `0
 
 ## [Unreleased]
 
-## [1.3.0] - 2026-12-24
+## [1.3.0] - 2026-12-25
 
 Reached through `1.3.0-rc.1`; the final tag has the same sources. Upgrade notes: [docs/UPGRADING.md](docs/UPGRADING.md).
 
