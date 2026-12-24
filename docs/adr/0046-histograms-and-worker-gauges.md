@@ -22,8 +22,9 @@ SECURITY_DESIGN T16 relies on a loop-lag signal.
    `_count` is computed from the buckets, so it always equals the `+Inf` bucket, also while other
    threads are recording. `_sum` is read separately and may be one observation ahead or behind.
 4. **What is measured.**
-   - `wsrv_handshake_seconds`: from accept to the `101` answer being queued. PROXY header, TLS and the
-     application's handshake hook are inside it. Refused and timed-out handshakes are not observed;
+   - `wsrv_handshake_seconds`: from the moment a loop takes the accepted connection to the `101`
+     answer being queued. PROXY header, TLS and the application's handshake hook are inside it; the
+     hand-off from the accepting loop to another is not (a blocked loop shows in the loop lag). Refused and timed-out handshakes are not observed;
      `wsrv_connections_total{result}` counts them.
    - `wsrv_loop_lag_seconds`: each loop arms a timer for a fixed period and records how late it
      fired (never negative). The timer wheel has 10 ms resolution, so lag below that is not visible.

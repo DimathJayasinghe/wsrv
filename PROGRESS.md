@@ -4,8 +4,8 @@ What is done, what is next, open questions and decisions, so a new session can c
 
 ## State (2026-12-24)
 
-- **Base:** `develop` (R2, D3, R5 items 1-3 and PR #141 merged), `main` at `e84c1d6` (1.2.0).
-- **Branches:** `feat/histograms` (R3), waiting for the owner's choice of bucket bounds (`src/base/histogram_bounds.hpp`).
+- **Base:** `develop` (R2, R3, R4, R5, D3 and PR #141 merged), `main` at `e84c1d6` (1.2.0).
+- **Now:** releasing 1.3.0; the checklist and its evidence are docs/RELEASE.md section 10.
 
 ## Done
 
@@ -38,17 +38,20 @@ Tag `v1.2.0` on `main` at `ef6f7c1`, reached through `v1.2.0-rc.2` (`rc.1` was s
 
 - **R5, the answer at the PROXY header** (merged as #154, `792794f`): a client the header names that is over its per-IP limit gets the prebuilt 429/503 on a plain listener (`refusal_answer()` in `ip_limits.hpp`, shared with the accept path), the close alone behind TLS. `ThePerIpLimitCountsTheClientTheHeaderNamesNotTheBalancer` now expects the 429 (red first); `TlsServerProxyProtocol.AClientOverItsLimitIsClosedWithoutACleartextAnswer` guards the TLS side. Evidence: full dev suite 1767 of 1767; gates and clang-tidy on `wsrv_server` clean.
 
+- **R3, histograms and worker gauges**, merged as #155 (`40025de`): ADR-0046; the bucket bounds are the maintainer assistant's proposal, asked for by the owner. Mutation: `>` to `>=` in `bucket_of` fails the boundary test. Lesson 65.
+- **R4, the IPC conformance suite**, merged as #156 (`39c215a`): ADR-0047; `tests/conformance/` with a fake daemon (12 scenarios) and the real `wsrvd` (6). The PHP client and the reference application pass both; a deliberately broken client fails. Lesson 66.
+- **R5, the last item**, merged as #157 (`891faf4`): `fuzz-long` runs weekly on `develop` once the file is on `main`; `bindings/php/tests/fuzz_decoder.php` (9.9 million inputs in 60 s without a finding; a decoder with a broken size check fails at input 421).
+
 ## Next
 
-1. Release 1.3.0 after R3 and R4 (owner, 2026-12-24); before it, the last R5 item (weekly fuzz run on `develop`, a PHP `Frame::decode` fuzz target). After every release update the site in `../wsrv_website`.
-2. Release 1.3.0 once enough has landed (owner's call); then the Hashnode article.
-3. When PR #141 lands: its fuzz-long workflow needs the three new targets in its list.
-4. Small follow-up found by the R2 review: `wsrvd`'s `--config` reader (`read_config_file`, `apply_file_text`) accepts NUL and other control bytes anywhere in the file. Address values are now safe (`parse_endpoint` refuses NUL), but the file as a whole could be refused with a line number instead.
+1. Finish the 1.3.0 release (docs/RELEASE.md section 10), then update the site in `../wsrv_website` (after every release).
+2. Draft the Hashnode article; publishing it is the owner's call.
+3. Small follow-up found by the R2 review: `wsrvd`'s `--config` reader (`read_config_file`, `apply_file_text`) accepts NUL and other control bytes anywhere in the file. Address values are now safe (`parse_endpoint` refuses NUL), but the file as a whole could be refused with a line number instead.
+4. Small follow-up found during the 1.3.0 release: `wsrvd --help` does not list 17 settings (TLS, the broker limits, the handshake hook, `handshake_timeout_ms`, ...) and does not say so; list them or point to OPERATIONS 1.
 
 ## Open questions for the owner
 
 - Publish the JavaScript client on npm (ROADMAP D4)?
-- PR #141 (close-code metrics, DELIVERY.md, fuzz-long workflow): left out of 1.2.0 by default; merge it for the next release?
 - "Next major release": read as the next release (1.3, additive roadmap items) until the owner says a 2.0 with breaking changes is wanted.
 - After the next major release is published: a Hashnode article about the project (owner, 2026-12-24). Draft it then; publishing it is the owner's call.
 
@@ -61,7 +64,7 @@ Tag `v1.2.0` on `main` at `ef6f7c1`, reached through `v1.2.0-rc.2` (`rc.1` was s
 
 ## Notes for the next session
 
-- Native build works without Docker: `cmake --preset dev && cmake --build --preset dev -j12 && ctest --preset dev -j4`. With `-j8` on a loaded machine, gtest discovery can hit its 5 s timeout (a CMake error naming a test binary); rerun with `-j4`. `js_interop` flaked once under `-j8` and passed 3 of 3 alone (pre-existing).
+- Native build works without Docker: `cmake --preset dev && cmake --build --preset dev -j12 && ctest --preset dev -j4`. With `-j8` on a loaded machine, gtest discovery could hit its 5 s timeout (a CMake error naming a test binary, no test run); the limit is 60 s since 1.3.0. An idle 20-core machine runs the suite in about 40 s with `-j10`. `js_interop` flaked once under `-j8` and passed 3 of 3 alone (pre-existing).
 - clang-format and clang-tidy are not installed on the host: format with clang-format 18 (CI's version; `pip install clang-format==18.1.8` in a scratch venv works), and run tidy in the dev image: `docker run --rm --user "$(id -u):$(id -g)" -v "$PWD:$PWD" -w "$PWD" wsrv-dev:latest bash -c 'cmake --preset tidy && cmake --build --preset tidy --target <libs>'`.
 - `tools/format.sh` covers `src include tests examples` only; do not run clang-format on `apps/` (it uses longer lines).
 - Docker Desktop cannot mount `/tmp`; keep scratch output under `build/` (ignored). Its DNS can fail for GitHub release assets: pass `-DFETCHCONTENT_SOURCE_DIR_GOOGLETEST=$PWD/build/dev/_deps/googletest-src` to `cmake --preset fuzz` inside the container.

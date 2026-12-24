@@ -162,7 +162,7 @@ struct HistogramInfo {
 
 constexpr std::array<HistogramInfo, kDistributionCount> kHistograms{{
     {"wsrv_handshake_seconds",
-     "Time from accept to the 101 answer of successful handshakes.",
+     "Time from a loop taking the connection to its 101 answer, successful handshakes only.",
      kHandshakeBoundsMicros,
      true},
     {"wsrv_loop_lag_seconds",

@@ -23,5 +23,7 @@ function(wsrv_add_test)
     set_target_properties(${ARG_NAME} PROPERTIES CXX_EXTENSIONS OFF)
     target_include_directories(${ARG_NAME} PRIVATE "${PROJECT_SOURCE_DIR}/tests")   # support/fakes.hpp
     wsrv_apply_warnings(${ARG_NAME} TEST)
-    gtest_discover_tests(${ARG_NAME} DISCOVERY_MODE PRE_TEST)
+    # DISCOVERY_TIMEOUT is for listing the tests (0.01 s when idle), not for running them: with the
+    # default of 5 s, one stall on a busy machine aborts ctest before any test has run.
+    gtest_discover_tests(${ARG_NAME} DISCOVERY_MODE PRE_TEST DISCOVERY_TIMEOUT 60)
 endfunction()
