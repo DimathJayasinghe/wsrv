@@ -2,10 +2,10 @@
 
 What is done, what is next, open questions and decisions, so a new session can continue. Read this, [ROADMAP.md](ROADMAP.md) and `git log` first.
 
-## State (2026-12-24)
+## State (2026-12-25)
 
-- **Base:** `develop` (R2, R3, R4, R5, D3 and PR #141 merged), `main` at `e84c1d6` (1.2.0).
-- **Now:** releasing 1.3.0; the checklist and its evidence are docs/RELEASE.md section 10.
+- **Base:** `develop` (R2, R3, R4, R5, D3 and PR #141 merged), 1.3.0 released from `main` at `2724ace` (tag `v1.3.0`).
+- **Now:** nothing in progress; see Next.
 
 ## Done
 
@@ -20,11 +20,15 @@ What is done, what is next, open questions and decisions, so a new session can c
   - A review compared the check with real starts of the same settings and found one gap (a socket directory others can write to passed the check, a start refused it): `UnixListener::check()` now holds steps 1 and 2 of `open()`, and the check calls it.
   - Evidence: 20 new tests (builder 2, embedded 4, daemon 8, `UnixListener::check` 1, `is_loopback` 1, the real binary 4, exit codes and reasons included); full dev suite 1740 of 1740; gates clean; clang-tidy clean on net, server, capi, wsrvd and the `wsrvd` binary.
 
+## Released: 1.3.0 (2026-12-25)
+
+Tag `v1.3.0` on `main` at `2724ace`, the commit of `v1.3.0-rc.1`. Contents: #141 and #150 to #158. Record and evidence: docs/RELEASE.md section 10.
+
 ## Released: 1.2.0 (2026-12-23)
 
 Tag `v1.2.0` on `main` at `ef6f7c1`, reached through `v1.2.0-rc.2` (`rc.1` was stopped by the release's image scan; fixed in #146). Contents: #139, #140, #142, #143, #144, #146. Record and evidence: docs/RELEASE.md section 9. PR #141 is not in it.
 
-## In progress (after 1.2.0)
+## Done in 1.3.0
 
 - **R2** merged into `develop` as #150 (`4755675`): fuzz targets for the client-address parsers; two bugs found and fixed (see CHANGELOG [Unreleased]).
 - **D3, the `Forwarded` header (RFC 7239)**, merged as #151 (`fff915b`): ADR-0029 amendment A1; `src/http/forwarded.*` (quote-aware element splitter, strict pair grammar); `ForwardedStyle::Forwarded` and the shared walk in `client_ip.cpp` (an element the walk reaches without a usable `for` gives no answer); `fuzz_client_address` extended (per-style hops, "that hop or nothing" for same-line appends, the RFC 7239 7.4 rewrite relation, seeds re-encoded); docs (OPERATIONS 1.2, wsrv.h, `wsrvd --help`, EC-N21, SECURITY_DESIGN 7, CHANGELOG, UPGRADING), lesson 64.
@@ -44,8 +48,8 @@ Tag `v1.2.0` on `main` at `ef6f7c1`, reached through `v1.2.0-rc.2` (`rc.1` was s
 
 ## Next
 
-1. Finish the 1.3.0 release (docs/RELEASE.md section 10), then update the site in `../wsrv_website` (after every release).
-2. Draft the Hashnode article; publishing it is the owner's call.
+1. Draft the Hashnode article; publishing it is the owner's call.
+2. After every release: update the site in `../wsrv_website` (`WSRV_REPO=../wsrv npm run sync`, the version and figures in `src/data/facts.ts`, `npm run check`).
 3. Small follow-up found by the R2 review: `wsrvd`'s `--config` reader (`read_config_file`, `apply_file_text`) accepts NUL and other control bytes anywhere in the file. Address values are now safe (`parse_endpoint` refuses NUL), but the file as a whole could be refused with a line number instead.
 4. Small follow-up found during the 1.3.0 release: `wsrvd --help` does not list 17 settings (TLS, the broker limits, the handshake hook, `handshake_timeout_ms`, ...) and does not say so; list them or point to OPERATIONS 1.
 

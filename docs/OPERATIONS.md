@@ -242,7 +242,7 @@ What a log collector (Fluent Bit, Vector, Promtail, the Datadog agent, CloudWatc
 ```yaml
 services:
   wsrvd:
-    image: ghcr.io/dimathjayasinghe/wsrvd:1.2.0
+    image: ghcr.io/dimathjayasinghe/wsrvd:1.3.0
     environment:
       WSRVD_LOG_FORMAT: json
       WSRVD_LOG_STREAM: stdout
