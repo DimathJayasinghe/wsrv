@@ -393,6 +393,7 @@ private:
                     return false;
                 }
                 blocked_ = true;
+                report_backlog(out_.size());
                 note_blocked(progressed);
                 update_interest();
                 return false;
@@ -401,6 +402,7 @@ private:
             out_.consume(*sent);
         }
         blocked_ = false;
+        report_backlog(0);
         cancel_stall_timer();
         update_interest();
         if (closing_after_flush_) {
@@ -410,6 +412,13 @@ private:
             return false;
         }
         return !closed_;
+    }
+
+    /// wsrv_ipc_output_bytes is about THE application: a waiting connection must not overwrite it.
+    void report_backlog(std::size_t bytes) noexcept {
+        if (server_.peer_.get() == this) {
+            server_.output_bytes_->store(bytes, std::memory_order_relaxed);
+        }
     }
 
     /// The socket is full and we still hold data. If the application does not read at all for
@@ -674,7 +683,8 @@ IpcServer::IpcServer(Key /*unused*/,
       listener_{std::move(listener)} {}
 
 IpcServer::~IpcServer() {
-    application_flag_->store(false, std::memory_order_release);  // a reader that outlives us must not see "up"
+    application_flag_->store(false, std::memory_order_release);
+    output_bytes_->store(0, std::memory_order_relaxed);  // a reader that outlives us must not see "up"
     epoch_.reset();  // tasks already queued for this server become no-ops
     if (retry_) {
         loop_.cancel(*retry_);
@@ -763,6 +773,7 @@ void IpcServer::refuse_oversized(const HostEvent& question) noexcept {
 
 void IpcServer::application_lost(bool stalled) noexcept {
     application_flag_->store(false, std::memory_order_release);
+    output_bytes_->store(0, std::memory_order_relaxed);  // what it had not taken is gone with it
     open_intake(false);  // first: no new question may go to an application that is gone
     relay_.detach();
     if (relay_.stale_count() == 0) {
@@ -1076,6 +1087,26 @@ void IpcServer::release(const Peer* peer) noexcept {
         forget_closed_waiting();  // a waiting connection that timed out or hung up
     });
     static_cast<void>(queued);  // see above: admit() covers a refused task
+}
+
+std::string
+worker_gauges_text(bool connected, std::size_t events_pending, std::size_t output_bytes) {
+    std::string text;
+    const auto gauge = [&text](std::string_view name, std::string_view help, std::size_t value) {
+        text.append("# HELP ").append(name).append(" ").append(help);
+        text.append("\n# TYPE ").append(name).append(" gauge\n");
+        text.append(name).append(" ").append(std::to_string(value)).append("\n");
+    };
+    gauge("wsrv_ipc_application_connected",
+          "1 while an application is connected to the IPC link, else 0.",
+          connected ? 1 : 0);
+    gauge("wsrv_ipc_events_pending",
+          "Events waiting for the application to take them.",
+          events_pending);
+    gauge("wsrv_ipc_output_bytes",
+          "Bytes encoded for the application and not yet written to its socket.",
+          output_bytes);
+    return text;
 }
 
 }  // namespace wsrv::wsrvd

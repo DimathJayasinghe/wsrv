@@ -167,6 +167,7 @@ Result<void> Connection::start() {
     }
     watch_ = *watch;
     watching_ = true;
+    accepted_at_ = ctx_.host.now();
     if (!arm(handshake_timer_, ctx_.config.handshake_timeout, &Connection::on_handshake_timeout)) {
         finish(std::nullopt);
         return fail(ErrorCode::BufferFull, "connection: cannot arm the handshake timer");
@@ -378,6 +379,10 @@ void Connection::establish(HandshakeOutcome& outcome, MutableByteView leftover) 
     disarm(handshake_timer_);
     head_out_ = std::move(outcome.response);
     phase_ = Phase::Established;
+    observe(Distribution::HandshakeSeconds,
+            static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::microseconds>(
+                                           ctx_.host.now() - accepted_at_)
+                                           .count()));
     session_.emplace(session_config_for(ctx_.config.session, outcome), ctx_.host.now());
 
     ConnectionInfo info{
@@ -841,6 +846,7 @@ Result<void> Connection::send_text(std::string_view text) {
     Result<void> sent = session_->send_text(text);
     if (sent) {
         count(Metric::MessagesOutText);
+        observe_queue_depth();
     }
     return apply_send_policy(std::move(sent));
 }
@@ -852,6 +858,7 @@ Result<void> Connection::send_binary(ByteView data) {
     Result<void> sent = session_->send_binary(data);
     if (sent) {
         count(Metric::MessagesOutBinary);
+        observe_queue_depth();
     }
     return apply_send_policy(std::move(sent));
 }
@@ -903,7 +910,11 @@ Result<void> Connection::stream_finish() {
     if (phase_ != Phase::Established || !session_) {
         return fail(ErrorCode::Closing, "connection closed");
     }
-    return session_->end_message();
+    Result<void> finished = session_->end_message();
+    if (finished) {
+        observe_queue_depth();
+    }
+    return finished;
 }
 
 /// A writer was destroyed with its message open (EC-F34). If the message is already gone because
@@ -1096,6 +1107,20 @@ void Connection::on_write_stall() {
         log(LogLevel::Warn, "peer_stalled", "peer accepts no data, dropping the connection");
         count(Metric::SlowConsumerDrops);
         drop_transport();
+    }
+}
+
+void Connection::observe(Distribution distribution, std::uint64_t value) const noexcept {
+    if (ctx_.metrics != nullptr) {
+        ctx_.metrics->observe(distribution, value);
+    }
+}
+
+/// Before the send policy writes to the socket: what the peer had not yet taken, this message
+/// included.
+void Connection::observe_queue_depth() const noexcept {
+    if (session_) {
+        observe(Distribution::OutboundQueueBytes, session_->buffered_output_bytes());
     }
 }
 

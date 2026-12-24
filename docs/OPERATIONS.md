@@ -260,6 +260,8 @@ ADR-0023. Counters live in one bank per loop (relaxed atomics, no lock) and are 
 | `wsrv_connections_current` | gauge | done |
 | `wsrv_ipc_application_connected` | gauge | done (1.2.0, ADR-0044), `wsrvd` only, experimental: 1 from the moment an application's HELLO is accepted until its link ends, else 0. Alert on `== 0` for longer than your worker's restart takes (a crashed or stuck PHP worker is otherwise invisible to every probe) |
 | `wsrv_buffered_bytes` | gauge | done: bytes the connections hold in partial inbound messages and outbound queues (section 1.2.3, ADR-0040) |
+| `wsrv_ipc_events_pending` | gauge | done (1.3.0, ADR-0046), `wsrvd` only, experimental: events waiting for the application (PHP worker) to take them. A value that stays above 0 means the handler is slower than the traffic. |
+| `wsrv_ipc_output_bytes` | gauge | done (1.3.0, ADR-0046), `wsrvd` only, experimental: bytes written for the application that its socket has not taken yet. |
 | `wsrv_connections_total{result}` | counter | done: `accepted`, `rejected_global_cap` (also a loop too overloaded to take a client), `rejected_ip_connections`, `rejected_ip_rate`, `rejected_ip_table`, `rejected_buffer_budget`, `rejected_proxy_untrusted` and `rejected_proxy_header` (a `proxy_protocol` port, section 1.2.4), `handshake_failed` |
 | `wsrv_messages_total{direction,type}` | counter | done: `in`/`out` x `text`/`binary` (a streamed message counts when it starts) |
 | `wsrv_bytes_total{direction}` | counter | done: bytes at the socket (ciphertext under TLS); `out` counts bytes the transport accepted |
@@ -270,9 +272,9 @@ ADR-0023. Counters live in one bank per loop (relaxed atomics, no lock) and are 
 | `wsrv_tls_handshake_failures_total` | counter | done: TLS failures before the upgrade |
 | `wsrv_broker_publishes_total` | counter | done: validated publishes on the pub/sub broker (section 3.2); only once the application attaches the broker with `Broker::use_metrics(server.shared_metrics())` |
 | `wsrv_broker_deliveries_total{result}` | counter | done: `accepted` (the subscriber's loop took the message for delivery), `refused` (its task queue was full, out of memory, or the server is gone); every subscriber of a publish is one or the other |
-| `wsrv_handshake_seconds` | histogram | not in 1.0, planned (ADR-0023 section 5) |
-| `wsrv_loop_lag_seconds{loop}` | histogram (detects blocking handlers) | not in 1.0, planned |
-| `wsrv_outbound_queue_bytes` | histogram | not in 1.0, planned |
+| `wsrv_handshake_seconds` | histogram | done (1.3.0, ADR-0046), experimental: accept to the `101` answer of successful handshakes, PROXY header, TLS and the application's handshake hook included. Refused and timed-out ones are in `wsrv_connections_total{result}`. |
+| `wsrv_loop_lag_seconds` | histogram | done (1.3.0, ADR-0046), experimental: how late each loop's 100 ms timer fired (10 ms resolution), all loops together. Observations above 0.25 s mean something blocks a loop (a C++ handler doing slow work, or an overloaded machine). |
+| `wsrv_outbound_queue_bytes` | histogram | done (1.3.0, ADR-0046), experimental: a connection's outbound queue after a data message was queued on it. Growth in the high buckets means slow clients. |
 | `wsrv_config_reload_total{result}` | counter | not in 1.0, planned (`wsrvd` reload) |
 
 ### 3.1 Admin endpoint
@@ -360,7 +362,7 @@ What to watch: `wsrv_broker_deliveries_total{result="refused"}` rising means a l
 | Start fails with `FdLimit` | log line "needs N descriptors ... soft / hard" | `ulimit -Hn` or systemd `LimitNOFILE=` below `max_connections` + reserve: raise it or lower `max_connections` |
 | Accept errors `EMFILE` | `wsrv_accept_errors_total`, `ulimit -n` | descriptor leak, or other code in an embedding process using the headroom |
 | Many refusals | `wsrv_connections_total{result="rejected_*"}` | global cap, per-IP limits (section 1.2) or an address-spraying flood (`rejected_ip_table`) |
-| High `loop_lag` | handler profile | blocking user code |
+| High `wsrv_loop_lag_seconds` | handler profile, machine CPU | blocking user code, overload |
 | Rising outbound queue / slow-consumer drops | per-conn histogram | slow clients, broadcast too large |
 | Real users get 429 | client address behind one proxy/NAT? | per-address limits (section 1.2): raise or set to 0, limit at the proxy |
 | Many `handshake_failed` | log sample, Origin list | wrong origin config / scanners |

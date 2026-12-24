@@ -7,6 +7,7 @@ Known gaps are listed in [docs/RELEASE.md](docs/RELEASE.md). `0.1.0-rc.1` and `0
 ## [Unreleased]
 
 ### Added
+- **Latency and backlog metrics** (ADR-0046, ROADMAP R3; experimental): histograms `wsrv_handshake_seconds`, `wsrv_loop_lag_seconds` and `wsrv_outbound_queue_bytes`, and in `wsrvd` the gauges `wsrv_ipc_events_pending` and `wsrv_ipc_output_bytes` (how far behind the PHP worker is). No new setting and no C ABI change.
 - `wsrv_close_code_total{code}`: closed connections by their exact close code (a closed set: the RFC 6455 codes, one series for 3000-4999, one for anything else), beside the existing `wsrv_close_total{class}`.
 - `.github/dependabot.yml`: monthly, grouped update pull requests for the SHA-pinned GitHub Actions and the Dockerfile base images (the code has no third-party dependency to update).
 - `docs/DELIVERY.md`: what wsrv promises about delivery and what it does not; and a manual `fuzz-long` workflow that runs every fuzz target for as long as you say.

@@ -3,6 +3,8 @@
 
 #include "net/plain_transport.hpp"
 
+#include <algorithm>
+#include <chrono>
 #include <new>
 #include <string_view>
 #include <utility>
@@ -18,6 +20,9 @@ constexpr std::size_t kScratchSize = std::size_t{16} * 1024;
 
 /// Slack on top of max_connections for the loop's own registrations (listener, signals).
 constexpr std::size_t kLoopSlack = 16;
+
+/// How often a loop samples its own lag (ADR-0046): one timer, ten wake-ups a second when idle.
+constexpr std::chrono::milliseconds kLoopLagPeriod{100};
 
 /// A connection holds at most a handshake or tick timer plus a write-stall timer.
 constexpr std::size_t kTimersPerConnection = 3;
@@ -74,6 +79,29 @@ LoopShard::LoopShard(Key /*unused*/,
                                                                      &bank_,
                                                                      shared_.ip_limits,
                                                                      &shared_.buffered});
+    // Armed from the first iteration, not now: the time until the loop starts is not lag.
+    if (!loop_->post([this] { arm_lag_probe(); })) {
+        shared_.logger.log(
+            LogLevel::Warn,
+            "lag_probe_stopped",
+            "server: cannot start the loop lag sample; wsrv_loop_lag_seconds stays empty");
+    }
+}
+
+void LoopShard::arm_lag_probe() {
+    const TimePoint due = shared_.clock.now() + kLoopLagPeriod;
+    const auto armed = loop_->run_after(kLoopLagPeriod, [this, due] {
+        const auto late = std::max(shared_.clock.now() - due, TimePoint::duration::zero());
+        bank_.observe(Distribution::LoopLagSeconds,
+                      static_cast<std::uint64_t>(
+                          std::chrono::duration_cast<std::chrono::microseconds>(late).count()));
+        arm_lag_probe();
+    });
+    if (!armed) {
+        shared_.logger.log(LogLevel::Warn,
+                           "lag_probe_stopped",
+                           "server: no timer for the loop lag sample; wsrv_loop_lag_seconds stops");
+    }
 }
 
 LoopShard::~LoopShard() {

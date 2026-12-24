@@ -88,6 +88,7 @@ public:
                     loop_ = loop->get();
                     endpoint_ = (*server)->tcp_endpoint();
                     application_flag_ = (*server)->application_flag();
+                    output_bytes_ = (*server)->output_bytes();
                 }
                 started.set_value(std::nullopt);
                 const wsrv::Result<void> ran = (*loop)->run();
@@ -132,6 +133,11 @@ public:
         const std::lock_guard<std::mutex> lock{mutex_};
         return application_flag_;
     }
+    /// wsrv_ipc_output_bytes (ADR-0046).
+    [[nodiscard]] std::shared_ptr<const std::atomic<std::size_t>> output_bytes() const {
+        const std::lock_guard<std::mutex> lock{mutex_};
+        return output_bytes_;
+    }
     /// The TCP address actually bound (the real port when 0 was asked); nothing for a Unix socket.
     [[nodiscard]] std::optional<wsrv::Endpoint> endpoint() const {
         const std::lock_guard<std::mutex> lock{mutex_};
@@ -141,9 +147,10 @@ public:
 private:
     std::thread thread_;
     mutable std::mutex mutex_;
-    EventLoop* loop_ = nullptr;                                  // guarded by mutex_
-    std::optional<wsrv::Endpoint> endpoint_;                     // guarded by mutex_
-    std::shared_ptr<const std::atomic<bool>> application_flag_;  // guarded by mutex_
+    EventLoop* loop_ = nullptr;                                     // guarded by mutex_
+    std::optional<wsrv::Endpoint> endpoint_;                        // guarded by mutex_
+    std::shared_ptr<const std::atomic<bool>> application_flag_;     // guarded by mutex_
+    std::shared_ptr<const std::atomic<std::size_t>> output_bytes_;  // guarded by mutex_
     std::optional<ErrorCode> failure_;
 };
 
@@ -980,6 +987,34 @@ TEST_F(IpcServerTest, TheApplicationFlagIsUpExactlyWhileAnApplicationHasBeenAcce
     const auto second = connect_when_free(path());
     ASSERT_TRUE(second);
     EXPECT_TRUE(eventually([&] { return flag->load(); })) << "and a new one is up again";
+}
+
+// ADR-0046: how far behind the application is.
+TEST_F(IpcServerTest, BytesTheApplicationHasNotTakenAreReportedAndForgottenWhenItLeaves) {
+    const RunningServer server{sys, backend, config()};
+    const auto bytes = server.output_bytes();
+    ASSERT_TRUE(bytes);
+    {
+        const auto client = connect_ready(path());
+        EXPECT_EQ(bytes->load(), 0U);
+        push_burst(backend);  // far more than the socket buffer holds, and nobody reads
+        EXPECT_TRUE(eventually([&] { return bytes->load() > 0; }));
+    }
+    EXPECT_TRUE(eventually([&] { return bytes->load() == 0; }));
+}
+
+TEST(WorkerGauges, TheThreeGaugesAreOneSampleEach) {
+    const std::string text = wsrv::wsrvd::worker_gauges_text(true, 3, 4096);
+    for (const char* line : {"# TYPE wsrv_ipc_application_connected gauge\n",
+                             "\nwsrv_ipc_application_connected 1\n",
+                             "# TYPE wsrv_ipc_events_pending gauge\n",
+                             "\nwsrv_ipc_events_pending 3\n",
+                             "# TYPE wsrv_ipc_output_bytes gauge\n",
+                             "\nwsrv_ipc_output_bytes 4096\n"}) {
+        EXPECT_NE(text.find(line), std::string::npos) << line << text;
+    }
+    EXPECT_NE(wsrv::wsrvd::worker_gauges_text(false, 0, 0).find("connected 0\n"),
+              std::string::npos);
 }
 
 TEST_F(IpcServerTest, AConnectionThatIsRefusedNeverRaisesTheApplicationFlag) {

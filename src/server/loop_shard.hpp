@@ -108,6 +108,8 @@ private:
                                                ConnectionId id,
                                                ProxiedClient& proxied,
                                                int socket);
+    /// Time one period and record how late the timer fired (ADR-0046), then again.
+    void arm_lag_probe();
     void on_removed(const Endpoint& peer);
     void give_back(const Endpoint& peer);
     void report_drained();

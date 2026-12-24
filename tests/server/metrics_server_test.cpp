@@ -10,6 +10,7 @@
 
 #include <chrono>
 #include <memory>
+#include <numeric>
 #include <string>
 #include <thread>
 #include <vector>
@@ -233,6 +234,76 @@ TEST(ServerMetrics, TheTextPageShowsTheLiveNumbers) {
     EXPECT_NE(text.find("wsrv_connections_current 1\n"), std::string::npos) << text;
     EXPECT_NE(text.find("wsrv_connections_total{result=\"accepted\"} 1\n"), std::string::npos)
         << text;
+}
+
+}  // namespace
+
+// Histograms of a running server (ADR-0046).
+namespace {
+
+using wsrv::Distribution;
+
+std::uint64_t observations(RunningServer& running, Distribution distribution) {
+    const wsrv::HistogramSnapshot data = running.server().metrics().histogram(distribution);
+    return std::accumulate(data.buckets.begin(), data.buckets.end(), std::uint64_t{0});
+}
+
+class SleepyHandler final : public wsrv::IWebSocketHandler {
+public:
+    void on_text(wsrv::Session& /*session*/, std::string_view /*text*/) override {
+        std::this_thread::sleep_for(400ms);  // blocks its loop, which a handler must never do
+    }
+};
+
+class SleepyFactory final : public wsrv::IHandlerFactory {
+public:
+    std::unique_ptr<wsrv::IWebSocketHandler> create(const wsrv::ConnectionInfo& /*info*/) override {
+        return std::make_unique<SleepyHandler>();
+    }
+};
+
+TEST(ServerHistograms, ASuccessfulHandshakeAndEachSentMessageAreObserved) {
+    EchoFactory factory;
+    RunningServer running{base(factory)};
+    {
+        TcpClient refused{running.port()};
+        ASSERT_TRUE(refused.send(std::string_view{"GET / HTTP/1.1\r\nHost: x\r\n\r\n"}));
+        ASSERT_TRUE(eventually([&] { return value(running, Metric::HandshakeFailed) == 1; }));
+    }
+    EXPECT_EQ(observations(running, Distribution::HandshakeSeconds), 0U);
+    TcpClient client{running.port()};
+    ASSERT_TRUE(client.upgrade());
+    EXPECT_TRUE(
+        eventually([&] { return observations(running, Distribution::HandshakeSeconds) == 1; }));
+    ASSERT_TRUE(client.send_frame(Opcode::Text, "hello"));
+    ASSERT_TRUE(client.read_frame().has_value());
+    ASSERT_TRUE(client.send_frame(Opcode::Binary, std::string(3000, 'x')));
+    ASSERT_TRUE(client.read_frame().has_value());
+    EXPECT_TRUE(
+        eventually([&] { return observations(running, Distribution::OutboundQueueBytes) == 2; }));
+    const auto queue = running.server().metrics().histogram(Distribution::OutboundQueueBytes);
+    EXPECT_GE(queue.sum, 3005U);  // at least the two payloads were in the queue
+}
+
+TEST(ServerHistograms, ABlockedLoopShowsInTheLagHistogram) {
+    SleepyFactory factory;
+    wsrv::ServerBuilder builder;
+    builder.listen("127.0.0.1", 0).handler_factory(factory);
+    builder.config().handshake.allowed_origins = {"https://app.example.com"};
+    RunningServer running{std::move(builder)};
+    ASSERT_TRUE(
+        eventually([&] { return observations(running, Distribution::LoopLagSeconds) >= 2; }));
+    TcpClient client{running.port()};
+    ASSERT_TRUE(client.upgrade());
+    ASSERT_TRUE(client.send_frame(Opcode::Text, "block"));
+    // 400 ms of blocking with a 100 ms probe: one sample is at least 250 ms late.
+    constexpr std::size_t kOver250ms = 5;
+    static_assert(wsrv::kLoopLagBoundsMicros[kOver250ms - 1] == 250'000);
+    EXPECT_TRUE(eventually([&] {
+        const auto lag = running.server().metrics().histogram(Distribution::LoopLagSeconds);
+        return std::accumulate(
+                   lag.buckets.begin() + kOver250ms, lag.buckets.end(), std::uint64_t{0}) >= 1;
+    }));
 }
 
 }  // namespace

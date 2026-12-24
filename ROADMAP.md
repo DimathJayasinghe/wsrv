@@ -17,7 +17,7 @@ Order: security, then hardening of what exists, then developer experience, then 
 - **Acceptance:** each runs clean for 10 minutes locally; CI replays the corpus. **Size:** S. **API:** none.
 - **Status:** done on `feat/fuzz-address-parsers` (2026-12-24); found and fixed two bugs (PROGRESS.md).
 
-### R3. Tail latency and worker lag in the metrics (audit P1.1)
+### R3. Tail latency and worker lag in the metrics (audit P1.1) - done (ADR-0046, 1.3.0)
 - **Problem:** counters cannot show a p99 or a blocked loop; nothing says how far behind the PHP worker is.
 - **Approach:** fixed-bucket histograms in per-loop banks, a loop-lag sample from the timer wheel, `wsrv_ipc_events_pending` and `wsrv_ipc_output_bytes` gauges; bucket bounds compile-time constants.
 - **Acceptance:** a test with a blocking handler moves the lag histogram; a full scrape stays under 20 KB. **Size:** M. **API:** additive metrics (marked experimental first).

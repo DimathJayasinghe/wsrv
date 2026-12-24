@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 #pragma once
 
+#include "base/histogram_bounds.hpp"
+
 #include <array>
 #include <atomic>
 #include <cstddef>
@@ -91,6 +93,29 @@ enum class Metric : std::uint8_t {
 
 inline constexpr std::size_t kMetricCount = static_cast<std::size_t>(Metric::Count);
 
+/// The histograms the server keeps (ADR-0046): a closed set, like Metric, with compile-time bounds.
+enum class Distribution : std::uint8_t {
+    HandshakeSeconds,    ///< wsrv_handshake_seconds, observed in microseconds
+    LoopLagSeconds,      ///< wsrv_loop_lag_seconds, observed in microseconds
+    OutboundQueueBytes,  ///< wsrv_outbound_queue_bytes
+    Count                ///< not a histogram: the size of the enumeration
+};
+
+inline constexpr std::size_t kDistributionCount = static_cast<std::size_t>(Distribution::Count);
+/// The bounded buckets and `+Inf`.
+inline constexpr std::size_t kHistogramBuckets = kHistogramBounds + 1;
+
+/// One histogram as plain numbers. Buckets are per range here; the exposition makes them
+/// cumulative.
+struct HistogramSnapshot {
+    std::array<std::uint64_t, kHistogramBuckets> buckets{};
+    std::uint64_t sum = 0;
+};
+
+/// The bucket `value` belongs to: the first whose upper bound is not below it (a bound is
+/// inclusive).
+[[nodiscard]] std::size_t bucket_of(Distribution distribution, std::uint64_t value) noexcept;
+
 /// Up to two labels per series; empty strings mean "no label".
 struct MetricInfo {
     std::string_view name;
@@ -117,12 +142,16 @@ public:
     virtual ~IMetrics() = default;
 
     virtual void add(Metric metric, std::uint64_t amount = 1) noexcept = 0;
+
+    /// Record one value of a histogram, in its unit (ADR-0046).
+    virtual void observe(Distribution distribution, std::uint64_t value) noexcept = 0;
 };
 
 /// Discards everything: the default for code that is not being observed.
 class NullMetrics final : public IMetrics {
 public:
     void add(Metric /*metric*/, std::uint64_t /*amount*/ = 1) noexcept override {}
+    void observe(Distribution /*distribution*/, std::uint64_t /*value*/) noexcept override {}
 };
 
 /// The counters of one loop (ADR-0023 section 2): normally one writer (the shared bank has several;
@@ -137,9 +166,21 @@ public:
     [[nodiscard]] std::uint64_t read(Metric metric) const noexcept {
         return values_[static_cast<std::size_t>(metric)].load(std::memory_order_relaxed);
     }
+    void observe(Distribution distribution, std::uint64_t value) noexcept override {
+        AtomicHistogram& histogram = histograms_[static_cast<std::size_t>(distribution)];
+        histogram.buckets[bucket_of(distribution, value)].fetch_add(1, std::memory_order_relaxed);
+        histogram.sum.fetch_add(value, std::memory_order_relaxed);
+    }
+    [[nodiscard]] HistogramSnapshot read(Distribution distribution) const noexcept;
 
 private:
+    struct AtomicHistogram {
+        std::array<std::atomic<std::uint64_t>, kHistogramBuckets> buckets{};
+        std::atomic<std::uint64_t> sum{0};
+    };
+
     std::array<std::atomic<std::uint64_t>, kMetricCount> values_{};
+    std::array<AtomicHistogram, kDistributionCount> histograms_{};
 };
 
 /// A point-in-time sum over the banks of all loops. Counter by counter, not atomic across counters.
@@ -150,9 +191,13 @@ public:
     [[nodiscard]] std::uint64_t value(Metric metric) const noexcept {
         return values_[static_cast<std::size_t>(metric)];
     }
+    [[nodiscard]] const HistogramSnapshot& histogram(Distribution distribution) const noexcept {
+        return histograms_[static_cast<std::size_t>(distribution)];
+    }
 
 private:
     std::array<std::uint64_t, kMetricCount> values_{};
+    std::array<HistogramSnapshot, kDistributionCount> histograms_{};
 };
 
 /// The banks of one server: one per loop, claimed by each loop as it starts, plus one spare so a

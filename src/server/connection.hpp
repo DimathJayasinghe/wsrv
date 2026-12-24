@@ -215,8 +215,11 @@ private:
     void log(LogLevel level, std::string_view event, std::string_view message) const;
     /// `conn_close` at debug level, with the close code in the text (no allocation).
     void log_closed(CloseCode code) const;
+    void observe(Distribution distribution, std::uint64_t value) const noexcept;
+    void observe_queue_depth() const noexcept;
     void count(Metric metric, std::uint64_t amount = 1) const noexcept;
 
+    TimePoint accepted_at_;  ///< start(): the origin of wsrv_handshake_seconds
     ConnectionId id_;
     Endpoint peer_;    ///< the TCP peer
     Endpoint client_;  ///< what peer() reports: peer_, or the client a trusted proxy named

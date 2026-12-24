@@ -66,18 +66,20 @@ void warn_if_frame_lowered(wsrv::ILogger& log, const wsrv::wsrvd::Startup& start
             "the daemon cannot send a larger message to a browser (raise max_message_size)");
 }
 
-/// What the admin pages say about the application link (audit finding G1): a gauge on `/metrics`,
-/// and with `ready_requires_application` a 503 on `/readyz` while nobody is connected. The flag is
-/// shared, so a scrape that arrives while the daemon shuts down reads "down", never freed memory.
-wsrv::AdminExtension application_extension(const wsrv::wsrvd::IpcServer& server, bool required) {
+/// What the admin pages say about the application (audit finding G1, ADR-0046): gauges on
+/// `/metrics`, and with `ready_requires_application` a 503 on `/readyz` while nobody is connected.
+/// The atomics are shared, so a scrape that arrives while the daemon shuts down reads "down", never
+/// freed memory. `embedded` owns the admin listener that calls this, so it outlives every call.
+wsrv::AdminExtension application_extension(const wsrv::EmbeddedServer& embedded,
+                                           const wsrv::wsrvd::IpcServer& server,
+                                           bool required) {
     wsrv::AdminExtension extension;
     const std::shared_ptr<const std::atomic<bool>> flag = server.application_flag();
-    extension.metrics_text = [flag] {
-        return std::string{"# HELP wsrv_ipc_application_connected 1 while an application is connected "
-                           "to the IPC link, else 0.\n"
-                           "# TYPE wsrv_ipc_application_connected gauge\n"
-                           "wsrv_ipc_application_connected "} +
-               (flag->load(std::memory_order_acquire) ? "1\n" : "0\n");
+    const std::shared_ptr<const std::atomic<std::size_t>> bytes = server.output_bytes();
+    extension.metrics_text = [&embedded, flag, bytes] {
+        return wsrv::wsrvd::worker_gauges_text(flag->load(std::memory_order_acquire),
+                                               embedded.pending_events(),
+                                               bytes->load(std::memory_order_relaxed));
     };
     if (required) {
         extension.ready = [flag] { return flag->load(std::memory_order_acquire); };
@@ -106,7 +108,7 @@ wsrv::Result<void> extend_admin_pages(wsrv::EmbeddedServer& embedded,
                                       const wsrv::wsrvd::IpcServer& server,
                                       const wsrv::wsrvd::Startup& startup) {
     return embedded.set_admin_extension(
-        application_extension(server, startup.config.ready_requires_application()));
+        application_extension(embedded, server, startup.config.ready_requires_application()));
 }
 
 /// Create the WebSocket server and the IPC server on `loop`, start the WebSocket threads, run the
