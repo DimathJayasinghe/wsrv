@@ -58,13 +58,15 @@ constexpr int kIpv6Groups = 8;
     return true;
 }
 
-/// "a.b.c.d" with each part 0..255 and no leading-zero tricks beyond three digits.
+/// "a.b.c.d" with each part a dec-octet, 0..255 without a leading zero (RFC 3986 section 3.2.2:
+/// "010" could be read as octal, so it is not an address).
 [[nodiscard]] bool is_ipv4(std::string_view text) {
     int parts = 0;
     while (!text.empty()) {
         const std::size_t dot = text.find('.');
         const std::string_view part = text.substr(0, dot);
-        if (part.empty() || part.size() > 3 || !std::ranges::all_of(part, is_digit)) {
+        if (part.empty() || part.size() > 3 || !std::ranges::all_of(part, is_digit) ||
+            (part.size() > 1 && part.front() == '0')) {
             return false;
         }
         unsigned value = 0;

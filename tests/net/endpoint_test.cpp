@@ -72,6 +72,15 @@ TEST(Endpoint, RejectsEverythingThatIsNotALiteralAddress) {
         wsrv::parse_endpoint(std::string(100, '1'), 80).has_value());  // longer than any address
 }
 
+// inet_pton reads a C string, so a NUL inside the view would end the literal early and the bytes
+// after it would be silently ignored ("10.0.0.1\0junk" read as 10.0.0.1). Found by the R2 fuzzing.
+TEST(Endpoint, RejectsAnEmbeddedNul) {
+    using namespace std::string_view_literals;
+    for (const std::string_view bad : {"10.0.0.1\0junk"sv, "10.0.0.1\0"sv, "::1\0:2"sv, "\0"sv}) {
+        EXPECT_FALSE(wsrv::parse_endpoint(bad, 80).has_value()) << bad.size();
+    }
+}
+
 TEST(Endpoint, EqualEndpointsCompareEqual) {
     EXPECT_EQ(*wsrv::parse_endpoint("10.0.0.1", 1), *wsrv::parse_endpoint("10.0.0.1", 1));
     EXPECT_NE(*wsrv::parse_endpoint("10.0.0.1", 1), *wsrv::parse_endpoint("10.0.0.1", 2));

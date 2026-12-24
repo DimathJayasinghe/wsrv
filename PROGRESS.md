@@ -2,10 +2,10 @@
 
 What is done, what is next, open questions and decisions, so a new session can continue. Read this, [ROADMAP.md](ROADMAP.md) and `git log` first.
 
-## State (2026-12-22)
+## State (2026-12-24)
 
-- **Base:** `develop` at `328e5ac` (PRs #139 and #140 merged there; `main` is behind it). PR #141 (`feat/audit-followups`, close-code metrics, DELIVERY.md, fuzz-long workflow) is open against `develop` and independent of the work below; expect small conflicts in `src/base/metrics.hpp`, `CHANGELOG.md` and `docs/OPERATIONS.md` when both land.
-- **Branches** (local only, not pushed): `feat/proxy-protocol` (R1), and `feat/check-config` (D1) stacked on it.
+- **Base:** `develop` at `c54eb30`, `main` at `e84c1d6` (1.2.0 released, both in step). PR #141 (`feat/audit-followups`, close-code metrics, DELIVERY.md, fuzz-long workflow) is still open against `develop`; expect small conflicts in `src/base/metrics.hpp`, `CHANGELOG.md` and `docs/OPERATIONS.md`.
+- **Branches:** `feat/fuzz-address-parsers` (R2, local).
 
 ## Done
 
@@ -24,14 +24,28 @@ What is done, what is next, open questions and decisions, so a new session can c
 
 Tag `v1.2.0` on `main` at `ef6f7c1`, reached through `v1.2.0-rc.2` (`rc.1` was stopped by the release's image scan; fixed in #146). Contents: #139, #140, #142, #143, #144, #146. Record and evidence: docs/RELEASE.md section 9. PR #141 is not in it.
 
+## In progress (after 1.2.0)
+
+- **R2, fuzz targets for the client-address parsers** (branch `feat/fuzz-address-parsers`, from `develop`): `fuzz_client_address` (metamorphic relations: append trusted, append untrusted, prepend anything, split at a comma, caps), `fuzz_ip_net` (round trip, bit flips, `covers_every_address` exactly when both IPv4 extremes match), `fuzz_host_header` (both directions against `inet_pton`). Seeds in `tests/fuzz/corpus/{client_address,ip_net,host_header}` (the `client_address` seeds start with the selector byte). Both CI lists, docs (README, EVIDENCE, SECURITY_DESIGN section 7, EC-H03), lesson 63.
+  - Found in the first minute and fixed, unit tests red first: `parse_endpoint` accepted an embedded NUL (`"10.0.0.1\0junk"`); the Host check accepted a leading zero in the IPv4 part of an IPv6 literal (`[::ffff:096.0.2.1]`, RFC 3986 3.2.2), a 400 now (CHANGELOG *Changed*).
+  - Mutation: walking the list from the left made `fuzz_client_address` fail on its first corpus replay.
+  - Evidence: 600 s each in the dev image (clang 18, ASan+UBSan) after the review changes, clean: `host_header` 124 million runs, `ip_net` 399 million, `client_address` 15 million. Full dev suite (GCC 15, ASan+UBSan) 1744 of 1746, 2 skipped by design (allocation-failure tests), before the review changes; `server_client_ip_test` 14 of 14 after; gates clean; clang-tidy clean on `wsrv_net`, `wsrv_http`, `wsrv_server`. (A first 600 s run of `client_address` used the binary still built with the mutation; it was discarded and repeated on a fresh build. Lesson 63, Pitfalls.)
+  - A review agent found no unsound property and five weak spots, all handled: a Single list now gives no answer, malformed hops on the right must give none, a third probe form (`a.b.c.d:port`), `%XX` escapes in the Host check, the canonical prefix spelling in `fuzz_ip_net`; seeds at the 32/33-hop and 1024/1025-byte edges and a unit test for the byte edge (a `>=` mutation fails both). It also corrected the changelog (a `--config` file can carry a NUL) and the prepend claim (it holds for a client outside the trusted ranges).
+  - Also corrected: SECURITY_DESIGN T28 still said "DGRAM refused" (ADR-0045 revision: it falls back to the TCP peer).
+
 ## Next
 
-1. R2 (fuzz targets for `client_address`, `is_valid_host_header`, `parse_ip_net`), then D3 (`Forwarded`), which shares the parser.
+1. D3 (`Forwarded`, RFC 7239): one more entry in `kStyles` and `hop()` of `fuzz_client_address`.
+2. R3, R4, R5 (ROADMAP).
+3. When PR #141 lands: its fuzz-long workflow needs the three new targets in its list.
+4. Small follow-up found by the R2 review: `wsrvd`'s `--config` reader (`read_config_file`, `apply_file_text`) accepts NUL and other control bytes anywhere in the file. Address values are now safe (`parse_endpoint` refuses NUL), but the file as a whole could be refused with a line number instead.
 
 ## Open questions for the owner
 
 - Publish the JavaScript client on npm (ROADMAP D4)?
 - PR #141 (close-code metrics, DELIVERY.md, fuzz-long workflow): left out of 1.2.0 by default; merge it for the next release?
+- "Next major release": read as the next release (1.3, additive roadmap items) until the owner says a 2.0 with breaking changes is wanted.
+- After the next major release is published: a Hashnode article about the project (owner, 2026-12-24). Draft it then; publishing it is the owner's call.
 
 ## Decisions made (by the maintainer assistant, open to the owner)
 
