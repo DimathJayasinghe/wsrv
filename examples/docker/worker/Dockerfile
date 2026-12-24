@@ -7,7 +7,7 @@ ARG WSRV_CLIENT=1.0.0
 RUN composer require --no-interaction --no-progress "wsrv/client:${WSRV_CLIENT}"
 
 # Stage 2: a plain PHP CLI image with only the installed vendor/ copied in.
-FROM php:8.3-cli
+FROM php:8.5-cli
 WORKDIR /app
 COPY --from=vendor /app/vendor /app/vendor
 CMD ["php", "/app/worker.php"]
