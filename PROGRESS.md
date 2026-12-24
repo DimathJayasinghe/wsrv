@@ -32,6 +32,8 @@ Tag `v1.2.0` on `main` at `ef6f7c1`, reached through `v1.2.0-rc.2` (`rc.1` was s
   - Mutations: a splitter that ignores quotes, and a walk that steps over unusable elements, each fail their unit test and `fuzz_client_address`.
   - Evidence: `fuzz_client_address` 600 s clean on the final code (4.5 million runs; slower per input than R2 because each input now checks more relations); full dev suite (GCC 15, ASan+UBSan) 1763 of 1763, 2 skipped by design; gates clean; clang-tidy clean on `wsrv_http` and `wsrv_server` (it first asked for `forwarded.cpp` to be split into smaller functions, done without a change in behaviour, then re-tested and re-fuzzed).
 
+- **R5, `handshake_timeout_ms`** (branch `feat/handshake-timeout-key`, stacked on `feat/forwarded-header`; rebase onto `develop` after #151 is squash-merged): the embedded key (so also `--handshake-timeout-ms` and `WSRVD_HANDSHAKE_TIMEOUT_MS`), shown by `--check-config`; C ABI 1.3; tests first (config key, check-config by flag and by environment). Evidence: full dev suite 1765 of 1765; gates clean; clang-tidy clean on `wsrv_capi` and `wsrv_wsrvd` (the key sits in the second key table, like the 1.2 keys, to keep `set` under the size limit).
+
 ## Next
 
 1. R3, R4, R5 (ROADMAP).

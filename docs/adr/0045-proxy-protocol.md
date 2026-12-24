@@ -50,7 +50,7 @@ On a PROXY listener a TCP peer outside `proxy_protocol_from` is closed at accept
 - TLVs: walked for TCP4/TCP6 (each must fit inside `len`), **not used in this version**; LOCAL, UNSPEC, AF_UNIX and DGRAM discard the block. A CRC32c TLV is **not verified in this version**; a later version may verify it and close a connection whose checksum is wrong (spec 2.2.3).
 
 ### 4. Reading it (`server/ProxyHeaderTransport`)
-- Within `handshake_timeout` (default 5 s; one pre-open deadline armed at accept that also covers TLS and the HTTP head; a `ServerConfig` field, not a `wsrvd` key today).
+- Within `handshake_timeout` (default 5 s; one pre-open deadline armed at accept that also covers TLS and the HTTP head; a `ServerConfig` field, not a `wsrvd` key today; since ROADMAP R5 also the key `handshake_timeout_ms`).
 - A split header is tolerated until that deadline or end of stream, then refused; its bytes are kept in at most 536 bytes, allocated then and freed once judged.
 - Bytes behind the header (the ClientHello or the `GET`) are returned in the same `read()` call: edge-triggered epoll does not report them again.
 - Nothing passes upward before the header is complete and valid (spec: "MUST NOT start processing the connection before…").

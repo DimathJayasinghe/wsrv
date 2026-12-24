@@ -281,6 +281,7 @@ private:
     [[nodiscard]] Result<void> set_proxy_protocol(std::string_view value);
     [[nodiscard]] Result<void> add_proxy_protocol_from(std::string_view value);
     [[nodiscard]] Result<void> set_handshake_decision_timeout_ms(std::string_view value);
+    [[nodiscard]] Result<void> set_handshake_timeout_ms(std::string_view value);
     [[nodiscard]] Result<void> set_max_pending_handshakes(std::string_view value);
     [[nodiscard]] Result<void> set_max_pending_send_bytes(std::string_view value);
     [[nodiscard]] Result<void> set_max_buffered_bytes(std::string_view value);
