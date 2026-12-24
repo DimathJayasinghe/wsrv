@@ -374,6 +374,26 @@ TEST(TlsServerProxyProtocol, AVersionTwoHeaderBeforeTheClientHelloIsReadBelowTls
     EXPECT_TRUE(echoes(client, 1000));
 }
 
+// ADR-0021 amendment A1: a client the header names that is over its per-IP limit is refused at the
+// header. Behind TLS that is the close alone: no cleartext 429 where a TLS record is expected.
+TEST(TlsServerProxyProtocol, AClientOverItsLimitIsClosedWithoutACleartextAnswer) {
+    EchoFactory factory;
+    Tls tls;
+    wsrv::ServerBuilder builder = behind_balancer(factory, *tls.wrapper);
+    builder.config().max_connections_per_ip = 1;
+    builder.config().max_new_connections_per_ip_per_second = 0;
+    RunningServer running{std::move(builder)};
+    constexpr std::string_view kHeader = "PROXY TCP4 203.0.113.9 192.0.2.1 5000 443\r\n";
+    wsrv::test::TlsClientOptions options;
+    options.prelude = std::string{kHeader};
+    TlsClient first{running.port(), options};
+    ASSERT_TRUE(first.upgrade());  // 203.0.113.9 holds its one slot
+    TcpClient again{running.port()};
+    ASSERT_TRUE(again.send(kHeader));
+    EXPECT_EQ(again.read_all(), "") << "no cleartext answer on a TLS port";
+    EXPECT_TRUE(again.wait_for_eof());
+}
+
 TEST(TlsServerProxyProtocol, AClientHelloWithoutAHeaderIsRefused) {
     EchoFactory factory;
     Tls tls;

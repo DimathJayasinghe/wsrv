@@ -77,4 +77,4 @@ Per-IP limits on *established* traffic (data-frame rate is per connection, M4), 
 - **Consequences.**
   - A browser or library on `wss://` sees a closed connection, not a 429. `wsrv_connections_total{result="rejected_ip_*"}` and the `ip_limit` and `buffer_budget` log lines remain the way an operator sees refusals.
   - Plain `ws://` listeners keep the 429 and 503 with `Retry-After`, and so does a plain listener that reads the PROXY header, at accept.
-  - The refusal that the PROXY protocol makes once the header names the client (ADR-0045 section 6) still closes without an answer. Answering it on a plain listener is the remaining R5 item.
+  - The refusal that the PROXY protocol makes once the header names the client (ADR-0045 section 6) follows the same rule: on a plain listener the prebuilt answer is sent on the socket, which has written nothing yet; behind TLS the close alone. `refusal_answer()` in `ip_limits.hpp` holds the two answers for both places.
