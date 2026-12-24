@@ -219,7 +219,7 @@ private:
     void observe_queue_depth() const noexcept;
     void count(Metric metric, std::uint64_t amount = 1) const noexcept;
 
-    TimePoint accepted_at_{};  ///< start(): the origin of wsrv_handshake_seconds
+    TimePoint accepted_at_;  ///< start(): the origin of wsrv_handshake_seconds
     ConnectionId id_;
     Endpoint peer_;    ///< the TCP peer
     Endpoint client_;  ///< what peer() reports: peer_, or the client a trusted proxy named

@@ -80,7 +80,12 @@ LoopShard::LoopShard(Key /*unused*/,
                                                                      shared_.ip_limits,
                                                                      &shared_.buffered});
     // Armed from the first iteration, not now: the time until the loop starts is not lag.
-    static_cast<void>(loop_->post([this] { arm_lag_probe(); }));
+    if (!loop_->post([this] { arm_lag_probe(); })) {
+        shared_.logger.log(
+            LogLevel::Warn,
+            "lag_probe_stopped",
+            "server: cannot start the loop lag sample; wsrv_loop_lag_seconds stays empty");
+    }
 }
 
 void LoopShard::arm_lag_probe() {
