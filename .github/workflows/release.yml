@@ -30,7 +30,7 @@ jobs:
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: The tag, the project and the PHP package agree on the version
@@ -59,7 +59,7 @@ jobs:
           cp "$lib" "out/libwsrv-$version-linux-${{ matrix.arch }}-glibc.so"
           cp "$daemon" "out/wsrvd-$version-linux-${{ matrix.arch }}-glibc"
           ls -l out
-      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: wsrv-${{ matrix.arch }}
           path: out/*
@@ -82,7 +82,7 @@ jobs:
       contents: read
       packages: write
     steps:
-      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Build (one architecture)
@@ -169,7 +169,7 @@ jobs:
           else
             echo "Docker Hub secrets are not set: skipping the Docker Hub copy"
           fi
-      - uses: sigstore/cosign-installer@6f9f17788090df1f26f669e9d70d6ae9567deba6 # v4.1.2
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
       - name: Sign the image (keyless, the identity is this workflow, recorded in the public Rekor log)
         env:
           GHCR: ${{ steps.join.outputs.ghcr }}
@@ -179,7 +179,7 @@ jobs:
         run: |
           cosign sign --yes "$GHCR@$GHCR_DIGEST"
           if [ -n "$HUB" ]; then cosign sign --yes "$HUB@$HUB_DIGEST"; fi
-      - uses: actions/attest-build-provenance@96278af6caaf10aea03fd8d33a09a777ca52d62f # v3.2.0
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-name: ${{ steps.join.outputs.ghcr }}
           subject-digest: ${{ steps.join.outputs.ghcr_digest }}
@@ -187,7 +187,7 @@ jobs:
       - name: Directory for the SBOM
         run: mkdir -p sbom
       - name: SBOM of the image (SPDX)
-        uses: anchore/sbom-action@3ad7283483fc7af8ff2b4ea19663c2d5ca935e26 # v0.24.2
+        uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
         with:
           image: ${{ steps.join.outputs.ghcr }}@${{ steps.join.outputs.ghcr_digest }}
           format: spdx-json
@@ -198,7 +198,7 @@ jobs:
           mkdir -p out
           cp "sbom/wsrvd-${GITHUB_REF_NAME}.spdx.json" "out/wsrvd-${GITHUB_REF_NAME#v}.spdx.json"
           ls -l out
-      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: wsrv-sbom
           path: out/*
@@ -213,7 +213,7 @@ jobs:
       id-token: write        # keyless attestation
       attestations: write
     steps:
-      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           path: out
           pattern: wsrv-*
@@ -223,7 +223,7 @@ jobs:
           cd out
           sha256sum libwsrv-* wsrvd-* > SHA256SUMS
           cat SHA256SUMS
-      - uses: actions/attest-build-provenance@96278af6caaf10aea03fd8d33a09a777ca52d62f # v3.2.0
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-path: 'out/*'
       - name: GitHub release
