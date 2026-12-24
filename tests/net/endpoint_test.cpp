@@ -36,6 +36,18 @@ TEST(Endpoint, ParsesIpv6LiteralsIncludingLoopbackWildcardAndMappedIpv4) {  // E
     EXPECT_EQ(mapped->address[12], 10);
 }
 
+TEST(Endpoint, LoopbackIs127Slash8OrColonColon1AndNothingElse) {
+    // What the exposure warnings (admin, publish, TCP IPC, wsrvd --check-config) call "only this
+    // machine can reach it". A mapped ::ffff:127.0.0.1 is not counted: the listener binds it as an
+    // IPv6 socket, which a dual-stack host may expose.
+    for (const char* yes : {"127.0.0.1", "127.255.0.9", "::1"}) {
+        EXPECT_TRUE(wsrv::is_loopback(*wsrv::parse_endpoint(yes, 0))) << yes;
+    }
+    for (const char* no : {"0.0.0.0", "10.0.0.1", "128.0.0.1", "::", "::2", "::ffff:127.0.0.1"}) {
+        EXPECT_FALSE(wsrv::is_loopback(*wsrv::parse_endpoint(no, 0))) << no;
+    }
+}
+
 TEST(Endpoint, RejectsEverythingThatIsNotALiteralAddress) {
     for (const char* bad : {"",
                             "localhost",
@@ -58,6 +70,15 @@ TEST(Endpoint, RejectsEverythingThatIsNotALiteralAddress) {
     }
     EXPECT_FALSE(
         wsrv::parse_endpoint(std::string(100, '1'), 80).has_value());  // longer than any address
+}
+
+// inet_pton reads a C string, so a NUL inside the view would end the literal early and the bytes
+// after it would be silently ignored ("10.0.0.1\0junk" read as 10.0.0.1). Found by the R2 fuzzing.
+TEST(Endpoint, RejectsAnEmbeddedNul) {
+    using namespace std::string_view_literals;
+    for (const std::string_view bad : {"10.0.0.1\0junk"sv, "10.0.0.1\0"sv, "::1\0:2"sv, "\0"sv}) {
+        EXPECT_FALSE(wsrv::parse_endpoint(bad, 80).has_value()) << bad.size();
+    }
 }
 
 TEST(Endpoint, EqualEndpointsCompareEqual) {

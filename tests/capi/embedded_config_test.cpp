@@ -238,6 +238,33 @@ TEST(EmbeddedConfig, MalformedTrustedProxySettingsAreRefusedAndChangeNothing) {
     EXPECT_EQ(config.server().client_ip_header, "X-Forwarded-For");
 }
 
+TEST(EmbeddedConfig, TheProxyProtocolSwitchIsABooleanAndOffByDefault) {  // ADR-0045
+    EmbeddedConfig config;
+    EXPECT_FALSE(config.server().proxy_protocol);
+    for (const char* bad : {"", "yes", "on", "true "}) {
+        EXPECT_FALSE(config.set("proxy_protocol", bad).has_value()) << "'" << bad << "'";
+    }
+    EXPECT_FALSE(config.server().proxy_protocol) << "a refused value changes nothing";
+    EXPECT_TRUE(config.set("proxy_protocol", "true").has_value());
+    EXPECT_TRUE(config.server().proxy_protocol);
+    EXPECT_TRUE(config.set("proxy_protocol", "0").has_value());
+    EXPECT_FALSE(config.server().proxy_protocol);
+}
+
+TEST(EmbeddedConfig, TheBalancersAreTheirOwnRepeatableList) {  // ADR-0045
+    EmbeddedConfig config;
+    EXPECT_TRUE(config.set("proxy_protocol_from", "10.0.0.0/16").has_value());
+    EXPECT_TRUE(config.set("proxy_protocol_from", "2001:db8::/32").has_value());
+    EXPECT_EQ(config.server().proxy_protocol_from.size(), 2U);
+    EXPECT_TRUE(config.server().trusted_proxies.empty()) << "not the forwarded-header list";
+    EXPECT_FALSE(config.set("proxy_protocol_from", "localhost").has_value());
+    for (int i = 2; i < 64; ++i) {
+        ASSERT_TRUE(
+            config.set("proxy_protocol_from", "10.1." + std::to_string(i) + ".0/24").has_value());
+    }
+    EXPECT_FALSE(config.set("proxy_protocol_from", "10.2.0.0/24").has_value()) << "at most 64";
+}
+
 TEST(EmbeddedConfig, AtMostSixtyFourTrustedProxiesAreAccepted) {
     EmbeddedConfig config;
     for (int i = 0; i < 64; ++i) {
@@ -437,6 +464,19 @@ TEST(EmbeddedConfig, TheHandshakeHookIsOffByDefaultAndItsKeysAreChecked) {  // A
     EXPECT_FALSE(config.set("handshake_decision_timeout_ms", "x").has_value());
     EXPECT_FALSE(config.set("max_pending_handshakes", "0").has_value());
     EXPECT_EQ(config.server().handshake_decision_timeout, 1500ms) << "a refusal changes nothing";
+}
+
+// ROADMAP R5: the time from accept to a complete request head (the PROXY header and TLS included)
+// was fixed at 5 s for embedders and wsrvd; ServerConfig already bounds it to (0, 24 h].
+TEST(EmbeddedConfig, TheHandshakeTimeoutIsAKey) {
+    EmbeddedConfig config;
+    EXPECT_EQ(config.server().handshake_timeout, 5000ms) << "the default is unchanged";
+    ASSERT_TRUE(config.set("handshake_timeout_ms", "12000").has_value());
+    EXPECT_EQ(config.server().handshake_timeout, 12000ms);
+    for (const char* bad : {"0", "-1", "x", "", "5s"}) {
+        EXPECT_FALSE(config.set("handshake_timeout_ms", bad).has_value()) << bad;
+    }
+    EXPECT_EQ(config.server().handshake_timeout, 12000ms) << "a refusal changes nothing";
 }
 
 TEST(EmbeddedConfig, ThePendingSendBudgetKeyIsCheckedAndANoOpOnRefusal) {  // ADR-0032

@@ -23,6 +23,8 @@ The key is chosen by the attacker, so the number of keys is attacker-controlled.
 ## 5. Refusing cheaply
 The decision is made at accept, before any byte is read, so the refusal is one non-blocking `send` of a prebuilt 429 and a `close`: no connection object, no read, no timer, no allocation. A client that had already sent its request may see a reset instead of the 429; the close is the guarantee.
 
+
+**But not in clear on a TLS port** (ADR-0021 amendment A1, added after 1.2.0). The cheap answer is cleartext HTTP. On a TLS port the client's first read expects a TLS record, so `HTTP/1.1 429` arrives as garbage, and the client reports "wrong version number", a misleading error. Finishing the TLS handshake just to say 429 would cost exactly what the accept-time check saves. So on a TLS port the close alone is the answer, and the counters and the log say why. Lesson: an answer is only an answer if it is in the protocol the peer is speaking.
 ## Tests
 `IpLimits.*` (16, fake clock, no sockets, includes six threads under TSan), `IpLimitsServer.*` (real loopback sockets, one and three loops: the slot comes back from any loop, also for a connection that never finished its handshake), config tests for defaults and ceilings, the text keys through the embedded C++ API, the end-to-end 429 through `EmbeddedServer`, and the `wsrvd` flags and usage. Existing churn tests switch the limits off, because they open hundreds of connections from one address on purpose, and the Autobahn mode of the echo example does too.
 

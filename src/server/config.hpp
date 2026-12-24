@@ -67,6 +67,17 @@ struct ServerConfig {
     std::vector<IpNet> trusted_proxies;
     /// The header that names the client: X-Forwarded-For is read as a list, any other as one value.
     std::string client_ip_header = "X-Forwarded-For";
+    /// The PROXY protocol, v1 or v2, on the WebSocket listener (ADR-0045): every connection must
+    /// begin with a header, and only peers inside `proxy_protocol_from` may connect at all; the
+    /// header's source becomes the client address. Never "a header if present". Off by default;
+    /// the admin, publish and IPC listeners never read one.
+    bool proxy_protocol = false;
+    /// The TCP load balancers allowed to send the PROXY header (ADR-0045): required with
+    /// `proxy_protocol`, refused without it, at most kMaxTrustedProxies entries, never a range
+    /// that covers every address. A different power from `trusted_proxies` (whose forwarded header
+    /// is believed), so a different list: on a PROXY listener `trusted_proxies` is consulted only
+    /// for the source a header names (a CDN in front of the balancer).
+    std::vector<IpNet> proxy_protocol_from;
     /// The admin listener for /metrics, /healthz and /readyz (ADR-0023). Absent = off. Plain HTTP
     /// and unauthenticated: keep it on loopback or behind a network policy.
     std::optional<Endpoint> admin;
@@ -141,6 +152,12 @@ inline constexpr std::size_t kMaxForwardedHeaderNames = 64;
 /// The number of upgrades that may wait for the application at once: `max_pending_handshakes`,
 /// but never more than `max_connections` (ADR-0018 section 4).
 [[nodiscard]] std::size_t effective_max_pending_handshakes(const ServerConfig& config) noexcept;
+
+/// Whether the accept path takes a per-IP slot for `peer` (ADR-0021). Not on a PROXY listener (the
+/// peer is a balancer; the client is admitted when its header is read, ADR-0045) and not for a
+/// trusted proxy (its client is admitted from the forwarded header, ADR-0029). The accept path and
+/// the release of the slot must use this one predicate, or slots leak or are released twice.
+[[nodiscard]] bool accept_takes_ip_slot(const ServerConfig& config, const Endpoint& peer) noexcept;
 
 /// The largest message the server can ever send to one connection (ADR-0043): what its outbound
 /// queue holds on an empty queue. A send or a publish over it is refused where it is issued.

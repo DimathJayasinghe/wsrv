@@ -1,7 +1,7 @@
 # Long fuzzing, run by hand (audit roadmap P1.4).
 #
 # CI gives each fuzz target 5 seconds per change: a smoke test. This workflow runs every target for
-# as long as you say (default 120 s each, about 30 minutes in all) from the committed corpus, with new
+# as long as you say (default 120 s each, about 40 minutes in all) from the committed corpus, with new
 # inputs going to a scratch directory (never into tests/fuzz/corpus), and keeps any crash, leak, hang
 # or out-of-memory input as an artifact. It is manual on purpose: it costs CI minutes, so it runs when
 # somebody decides it is worth them (before a release, after a change to a parser), not on a schedule.
@@ -11,7 +11,7 @@ on:
   workflow_dispatch:
     inputs:
       seconds:
-        description: "Seconds per target (16 targets, run one after the other)"
+        description: "Seconds per target (19 targets, run one after the other)"
         required: false
         default: "120"
 
@@ -39,7 +39,7 @@ jobs:
       - name: Build the fuzz targets
         run: |
           cmake --preset fuzz -DCMAKE_CXX_COMPILER=clang++-18
-          cmake --build --preset fuzz --target fuzz_utf8 fuzz_base64 fuzz_sha1 fuzz_http_request fuzz_publish_request fuzz_admin_http fuzz_handshake fuzz_frame_parser fuzz_message_pipeline fuzz_session fuzz_ipc_frame fuzz_handshake_blob fuzz_tls_server fuzz_inflate fuzz_log_line fuzz_client_ip
+          cmake --build --preset fuzz --target fuzz_utf8 fuzz_base64 fuzz_sha1 fuzz_http_request fuzz_publish_request fuzz_admin_http fuzz_handshake fuzz_frame_parser fuzz_message_pipeline fuzz_session fuzz_ipc_frame fuzz_handshake_blob fuzz_tls_server fuzz_inflate fuzz_proxy_header fuzz_host_header fuzz_ip_net fuzz_client_address fuzz_log_line
       - name: Fuzz
         shell: bash   # bash -eo pipefail: a crash must fail the step, not be hidden by `| tail`
         env:
@@ -47,7 +47,7 @@ jobs:
         run: |
           case "$SECONDS_PER_TARGET" in ''|*[!0-9]*) echo "seconds must be a number" >&2; exit 2;; esac
           mkdir -p "$RUNNER_TEMP/crashes"
-          for target in utf8 base64 sha1 http_request publish_request admin_http handshake frame_parser message_pipeline session ipc_frame handshake_blob tls_server inflate log_line client_ip; do
+          for target in utf8 base64 sha1 http_request publish_request admin_http handshake frame_parser message_pipeline session ipc_frame handshake_blob tls_server inflate proxy_header host_header ip_net client_address log_line; do
             mkdir -p "$RUNNER_TEMP/fuzz_$target"
             echo "== $target"
             # The scratch directory comes first: libFuzzer writes new inputs into the first directory

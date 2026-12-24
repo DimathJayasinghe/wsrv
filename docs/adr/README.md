@@ -49,4 +49,6 @@ One decision per file, immutable once *Accepted* (supersede with a new ADR). Use
 | [0043](0043-a-message-that-can-never-be-sent-is-refused-not-dropped.md) | A message larger than a connection's outbound queue can hold is refused at the door (send, publish, IPC frame limit) instead of dropped after an OK; the unset default queue is twice `max_message_size` | Accepted |
 | [0044](0044-findings-of-the-independent-audit.md) | Three changes from the independent audit: a full admin or publish port drops its oldest silent client, socket ids carry an HMAC tag for `toOthers()`, and the application link is visible (`wsrv_ipc_application_connected`, `ready_requires_application`) | Accepted |
 
+| [0045](0045-proxy-protocol.md) | The PROXY protocol (v1 and v2) on the WebSocket listener: read under TLS, required from the balancers in `proxy_protocol_from` (a list of its own, never `trusted_proxy`, never every address) and refused from anyone else, the named client admitted through the per-IP limits before TLS | Accepted |
+
 Statuses: Proposed → Accepted → (Deprecated | Superseded by ADR-NNNN). The project owner moves Proposed → Accepted.

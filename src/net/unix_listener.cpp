@@ -114,11 +114,13 @@ constexpr std::uint32_t kGroupOrOtherWrite = S_IWGRP | S_IWOTH;
 }
 
 /// Make the path free if, and only if, what is there is our own abandoned socket.
-[[nodiscard]] Result<void> clear_stale(ISyscalls& sys, const std::string& path) {
+/// What is at the socket path, judged without touching it: nothing (false), a socket of ours that
+/// may be stale (true), or something that must not be replaced (an error).
+[[nodiscard]] Result<bool> inspect_existing(ISyscalls& sys, const std::string& path) {
     FileInfo existing;
     const SysResult looked = sys.stat_path(path.c_str(), false, existing);  // lstat: no links
     if (looked.err == ENOENT) {
-        return {};
+        return false;
     }
     if (looked.err != 0) {
         return std::unexpected{map_errno(looked.err, "stat unix socket path")};
@@ -128,6 +130,17 @@ constexpr std::uint32_t kGroupOrOtherWrite = S_IWGRP | S_IWOTH;
     }
     if (existing.uid != sys.effective_uid()) {
         return fail(ErrorCode::InvalidConfig, "unix socket path is owned by another user");
+    }
+    return true;
+}
+
+[[nodiscard]] Result<void> clear_stale(ISyscalls& sys, const std::string& path) {
+    const Result<bool> existing = inspect_existing(sys, path);
+    if (!existing) {
+        return std::unexpected{existing.error()};
+    }
+    if (!*existing) {
+        return {};
     }
     sockaddr_un address{};
     const socklen_t length = make_address(path, address);
@@ -181,13 +194,24 @@ void UnixListener::remove_if_ours() noexcept {
     }
 }
 
-Result<UnixListener> UnixListener::open(ISyscalls& sys, const UnixListenerConfig& config) {
-    if (const Result<void> ok = check_path(config.path); !ok) {
-        return std::unexpected{ok.error()};
+Result<void> UnixListener::check(ISyscalls& sys, const std::string& path) {
+    if (const Result<void> ok = check_path(path); !ok) {
+        return ok;
     }
     // The directory first: until it is known to be private, nothing in it may be trusted or
     // removed.
-    if (const Result<void> ok = check_directory(sys, parent_of(config.path)); !ok) {
+    if (const Result<void> ok = check_directory(sys, parent_of(path)); !ok) {
+        return ok;
+    }
+    const Result<bool> existing = inspect_existing(sys, path);  // read only: no probe, no unlink
+    if (!existing) {
+        return std::unexpected{existing.error()};
+    }
+    return {};
+}
+
+Result<UnixListener> UnixListener::open(ISyscalls& sys, const UnixListenerConfig& config) {
+    if (const Result<void> ok = check(sys, config.path); !ok) {
         return std::unexpected{ok.error()};
     }
     if (const Result<void> ok = clear_stale(sys, config.path); !ok) {

@@ -2,12 +2,14 @@
 #include "server/server_builder.hpp"
 
 #include "net/endpoint.hpp"
+#include "protocol/handshake.hpp"
 
 #if WSRV_HAS_DEFLATE
 #include "extensions/zlib_codec.hpp"
 #endif
 
 #include <memory>
+#include <stdexcept>
 #include <string>
 
 namespace wsrv {
@@ -114,7 +116,7 @@ ServerBuilder& ServerBuilder::permessage_deflate(const DeflateOptions& options) 
     return *this;
 }
 
-std::unique_ptr<Server> ServerBuilder::build() const {
+ServerConfig ServerBuilder::resolved_config() const {
     const Result<Endpoint> endpoint = parse_endpoint(ip_, port_);
     if (!endpoint) {
         throw_config_error(Error{ErrorCode::InvalidConfig, "listen address is not an IP literal"});
@@ -140,6 +142,26 @@ std::unique_ptr<Server> ServerBuilder::build() const {
     if (deflate_) {
         apply_deflate(*deflate_, config);
     }
+    return config;
+}
+
+/// Server::create() judges the settings with validate() and the handshake policy with the
+/// negotiator's constructor; the same two, in the same order, without the server around them.
+void ServerBuilder::check() const {
+    const ServerConfig config = resolved_config();
+    if (const Result<void> valid = validate(config); !valid) {
+        throw_config_error(valid.error());
+    }
+    try {
+        const HandshakeNegotiator negotiator{config.handshake};
+        static_cast<void>(negotiator);
+    } catch (const std::invalid_argument& error) {
+        throw ConfigError{std::string{"invalid handshake configuration: "} + error.what()};
+    }
+}
+
+std::unique_ptr<Server> ServerBuilder::build() const {
+    ServerConfig config = resolved_config();
     Result<std::unique_ptr<Server>> server = Server::create(std::move(config), deps_);
     if (!server) {
         throw_config_error(server.error());

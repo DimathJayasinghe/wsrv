@@ -10,6 +10,8 @@ version: 2
 updates:
   - package-ecosystem: github-actions
     directory: /
+    # Feature work lands on develop; main only receives releases.
+    target-branch: develop
     schedule:
       interval: monthly
     groups:
@@ -23,6 +25,8 @@ updates:
     directories:
       - /docker
       - /examples/docker/worker
+    # Feature work lands on develop; main only receives releases.
+    target-branch: develop
     schedule:
       interval: monthly
     commit-message:

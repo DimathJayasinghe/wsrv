@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 #include "server/client_ip.hpp"
 
+#include "http/forwarded.hpp"
 #include "http/token.hpp"
 
 #include <algorithm>
@@ -116,14 +117,14 @@ Result<IpNet> parse_ip_net(std::string_view text) {
     const std::string_view address = text.substr(0, slash);
     const Result<Endpoint> parsed = parse_endpoint(address, 0);
     if (!parsed) {
-        return fail(ErrorCode::InvalidConfig, "trusted_proxy: not an address or range");
+        return fail(ErrorCode::InvalidConfig, "not an address or CIDR range");
     }
     const unsigned family_bits = parsed->v6 ? 128U : 32U;
     unsigned prefix = family_bits;
     if (slash != std::string_view::npos) {
         const std::optional<unsigned> number = canonical_number(text.substr(slash + 1), 3);
         if (!number || *number > family_bits) {
-            return fail(ErrorCode::InvalidConfig, "trusted_proxy: bad prefix length");
+            return fail(ErrorCode::InvalidConfig, "bad CIDR prefix length");
         }
         prefix = *number;
     }
@@ -131,6 +132,15 @@ Result<IpNet> parse_ip_net(std::string_view text) {
     net.address = widen(*parsed);
     net.prefix = static_cast<std::uint8_t>(parsed->v6 ? prefix : 96U + prefix);
     return net;
+}
+
+bool covers_every_address(const IpNet& net) noexcept {
+    Wide any_ipv4{};  // ::ffff:0.0.0.0
+    any_ipv4[10] = 0xFF;
+    any_ipv4[11] = 0xFF;
+    constexpr unsigned kMappedPrefix = 96;
+    return net.prefix == 0 ||
+           (net.prefix <= kMappedPrefix && prefix_matches(any_ipv4, net.address, net.prefix));
 }
 
 bool is_trusted_proxy(const std::vector<IpNet>& trusted, const Endpoint& peer) noexcept {
@@ -141,7 +151,10 @@ bool is_trusted_proxy(const std::vector<IpNet>& trusted, const Endpoint& peer) n
 }
 
 ForwardedStyle forwarded_style(std::string_view header_name) noexcept {
-    return iequals(header_name, "X-Forwarded-For") ? ForwardedStyle::List : ForwardedStyle::Single;
+    if (iequals(header_name, "X-Forwarded-For")) {
+        return ForwardedStyle::List;
+    }
+    return iequals(header_name, "Forwarded") ? ForwardedStyle::Forwarded : ForwardedStyle::Single;
 }
 
 namespace {
@@ -166,13 +179,37 @@ namespace {
     return true;
 }
 
+/// The address of one Forwarded element (RFC 7239 section 6): `for=` an IPv4 address or a
+/// bracketed IPv6 address, either with an optional numeric port. Nothing for `unknown`, an
+/// obfuscated name or port, IPv6 without brackets, whitespace, or an element whose syntax is
+/// broken (ADR-0029 amendment A1).
+[[nodiscard]] std::optional<Endpoint> parse_forwarded_element(std::string_view element) {
+    const std::optional<std::string> node = forwarded_for(element);
+    if (!node || node->empty()) {
+        return std::nullopt;
+    }
+    const bool address_characters = std::all_of(node->begin(), node->end(), [](char c) {
+        return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F') ||
+               c == '.' || c == ':' || c == '[' || c == ']';
+    });
+    const bool bracketed = node->front() == '[';
+    if (!address_characters || (!bracketed && std::count(node->begin(), node->end(), ':') > 1)) {
+        return std::nullopt;
+    }
+    return parse_entry(*node);
+}
+
+using EntryParser = std::optional<Endpoint> (*)(std::string_view);
+
 /// Walk from the right: the first entry that is not a trusted proxy is the client; if all are
-/// trusted the leftmost is. An entry that is not an address spoils the whole list.
-[[nodiscard]] std::optional<Endpoint>
-rightmost_untrusted(const std::vector<IpNet>& trusted, std::span<const std::string_view> entries) {
+/// trusted the leftmost is. An entry the walk reaches that is not an address gives no answer: it
+/// is never stepped over, because what lies left of it may have been written by the client.
+[[nodiscard]] std::optional<Endpoint> rightmost_untrusted(const std::vector<IpNet>& trusted,
+                                                          std::span<const std::string_view> entries,
+                                                          EntryParser parse) {
     std::optional<Endpoint> client;
     for (std::size_t i = entries.size(); i-- > 0;) {
-        client = parse_entry(entries[i]);
+        client = parse(entries[i]);
         if (!client || !is_trusted_proxy(trusted, *client)) {
             return client;  // not an address (nothing): or the client itself
         }
@@ -200,10 +237,18 @@ std::optional<Endpoint> client_address(const std::vector<IpNet>& trusted,
         return values.size() == 1 ? parse_entry(values.front()) : std::nullopt;
     }
     std::vector<std::string_view> entries;
+    if (style == ForwardedStyle::Forwarded) {
+        for (const std::string_view value : values) {
+            if (!split_forwarded_elements(value, kMaxClientIpHops, entries)) {
+                return std::nullopt;
+            }
+        }
+        return rightmost_untrusted(trusted, entries, parse_forwarded_element);
+    }
     if (!split_entries(values, entries)) {
         return std::nullopt;
     }
-    return rightmost_untrusted(trusted, entries);
+    return rightmost_untrusted(trusted, entries, parse_entry);
 }
 
 }  // namespace wsrv

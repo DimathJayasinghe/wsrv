@@ -96,7 +96,7 @@ The owner answered the questions of section 4 with "yes go ahead" and asked for 
 | **Autobahn|Testsuite**, full, plain, against the C++ echo server built from the audit and logging branches | **1,021 OK, 7 NON-STRICT (3.2, 3.3, 4.1.3, 4.1.4, 4.2.3, 4.2.4, 5.15: the same seven the project documents in `tests/autobahn/EXCLUDED.md`), 6 INFORMATIONAL, 0 FAILED**. About 40 minutes |
 | The same over `wss://` (TLS) | **1,021 OK, the same 7 NON-STRICT, 6 INFORMATIONAL, 0 FAILED** |
 | **testssl.sh** against a real `wsrvd` with a throwaway CA, the tool pinned to commit `6f0afec` (the one the project used) | **Overall Grade A+, score 96**; TLS 1.2 and 1.3 only, forward-secret AEAD suites, no known vulnerability reported (CCS, Ticketbleed, ROBOT, CRIME, BREACH, POODLE, SWEET32, FREAK, DROWN, LOGJAM, BEAST, LUCKY13, Winshock, RC4 all "not vulnerable"). The tool needed `hexdump` and `host`, which the dev container lacked; both were installed in the container only |
-| New fuzz targets (`fuzz_log_line`, `fuzz_client_ip`), 90 s each | 7.0 and 11.8 million executions, no finding |
+| New fuzz targets (`fuzz_log_line`, `fuzz_client_ip`; the latter later replaced by `fuzz_client_address`, `fuzz_ip_net` and `fuzz_host_header`), 90 s each | 7.0 and 11.8 million executions, no finding |
 | Cross-product benchmark (`bench/compare/run.py`, wsrv against Workerman 5, Swoole and Reverb) | BENCHMARK_RESULT |
 
 ## 3. Remaining risks

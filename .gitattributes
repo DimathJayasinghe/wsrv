@@ -22,6 +22,8 @@
 /CONTRIBUTING.md export-ignore
 /GOVERNANCE.md export-ignore
 /Makefile export-ignore
+/PROGRESS.md export-ignore
+/ROADMAP.md export-ignore
 /SECURITY.md export-ignore
 /apps export-ignore
 /bench export-ignore

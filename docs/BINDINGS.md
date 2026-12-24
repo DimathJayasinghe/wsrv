@@ -32,7 +32,7 @@ Recommendation: ship **A + B**, with B implemented first for broadest reach (PHP
 ## 3. Stable C ABI (`include/wsrv/wsrv.h`)
 
 - Pure C99 header, opaque handles, no C++ types, no exceptions across the boundary, no allocation ownership ambiguity.
-- Versioned: `wsrv_abi_version()` (1.0 from wsrv 1.0, 1.1 from wsrv 1.1 which adds the configuration key `max_buffered_bytes`; ADR-0016 A4); additive changes only within a major version; symbol visibility hidden except `WSRV_API` functions.
+- Versioned: `wsrv_abi_version()` (1.0 from wsrv 1.0, 1.1 from wsrv 1.1 which adds the configuration key `max_buffered_bytes`, 1.2 from wsrv 1.2 which adds `proxy_protocol`, `proxy_protocol_from`, `log_format`, `log_stream` and `first_connection_id`, 1.3 from the release after 1.2.0 which adds `handshake_timeout_ms`; ADR-0016 A4); additive changes only within a major version; symbol visibility hidden except `WSRV_API` functions.
 - Thread-safety documented per function (`any-thread` vs `owner-thread`).
 
 Sketch:

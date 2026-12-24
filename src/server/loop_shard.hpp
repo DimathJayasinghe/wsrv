@@ -19,6 +19,7 @@
 #include "server/ip_limits.hpp"
 #include "server/loop_host.hpp"
 #include "server/pending_gate.hpp"
+#include "server/proxy_header_transport.hpp"
 #include "server/session_handle.hpp"
 
 #include <atomic>
@@ -101,6 +102,12 @@ public:
               std::function<void()> on_drained);
 
 private:
+    /// The PROXY header of connection `id` was judged (ADR-0045 sections 2, 5, 6). An error refuses
+    /// the connection before any byte reaches TLS or the HTTP parser.
+    [[nodiscard]] Result<void> on_proxy_header(const ProxyHeaderResult& header,
+                                               ConnectionId id,
+                                               ProxiedClient& proxied,
+                                               int socket);
     void on_removed(const Endpoint& peer);
     void give_back(const Endpoint& peer);
     void report_drained();

@@ -33,19 +33,6 @@ Server::~Server() = default;
 
 namespace {
 
-/// 127.0.0.0/8 or ::1.
-[[nodiscard]] bool is_loopback(const Endpoint& endpoint) noexcept {
-    if (!endpoint.v6) {
-        return endpoint.address[0] == 127;
-    }
-    for (std::size_t i = 0; i + 1 < endpoint.address.size(); ++i) {
-        if (endpoint.address[i] != 0) {
-            return false;
-        }
-    }
-    return endpoint.address.back() == 1;
-}
-
 /// Descriptors the process needs besides one per connection (ADR-0022): the listener, the
 /// acceptor's EMFILE reserve, the signal descriptor, stdio, log and certificate files, and the
 /// embedding host's own. Generous on purpose: a too-small guess fails at start, a large one costs
@@ -402,15 +389,22 @@ void Server::on_accept(Fd client, const Endpoint& peer) {
         }
         return;
     }
+    // A PROXY listener (ADR-0045 section 2) serves only its balancers: any other peer could name
+    // any address in a header, and cannot be served without one (the spec forbids guessing).
+    if (config_.proxy_protocol && !is_trusted_proxy(config_.proxy_protocol_from, peer)) {
+        refuse_untrusted_proxy_peer();
+        return;  // the descriptor is closed here, without a byte read
+    }
     // The connections together hold more than the budget (ADR-0040): shed the newcomer before it
     // takes a per-IP slot. A soft cap, so the connections that exist are not touched.
     if (buffered_.load(std::memory_order_relaxed) >= config_.max_buffered_bytes) {
         refuse_for_buffer_budget(std::move(client));
         return;
     }
-    // A trusted proxy (ADR-0029) takes no per-IP slot here: its clients are admitted by the
-    // connection once the upgrade request names them. The shard decides the same way on release.
-    if (ip_limits_ != nullptr && !is_trusted_proxy(config_.trusted_proxies, peer)) {
+    // A trusted proxy (ADR-0029) or a PROXY balancer (ADR-0045) takes no per-IP slot here: its
+    // clients are admitted by the connection once the upgrade request names them. The shard decides
+    // the same way on release.
+    if (ip_limits_ != nullptr && accept_takes_ip_slot(config_, peer)) {
         if (const Admission verdict = ip_limits_->admit(peer); verdict != Admission::Admitted) {
             refuse_for_ip_limit(std::move(client), verdict);
             return;
@@ -426,15 +420,6 @@ void Server::on_accept(Fd client, const Endpoint& peer) {
     }
 }
 
-namespace {
-// Prebuilt answers for a refused address: one non-blocking send on a fresh socket (its send buffer
-// is empty, so these few bytes always fit), no allocation, no connection object (ADR-0021).
-constexpr std::string_view kAnswer429 = "HTTP/1.1 429 Too Many Requests\r\nRetry-After: "
-                                        "1\r\nConnection: close\r\nContent-Length: 0\r\n\r\n";
-constexpr std::string_view kAnswer503 = "HTTP/1.1 503 Service Unavailable\r\nRetry-After: "
-                                        "1\r\nConnection: close\r\nContent-Length: 0\r\n\r\n";
-}  // namespace
-
 /// An address over its limit: tell it so in one send and close. Best effort by design: a client
 /// that already sent its request may see a reset instead; the close is what counts. The table
 /// being full (an address-spraying flood) is a 503, the limits themselves are a 429.
@@ -448,9 +433,7 @@ void Server::refuse_for_ip_limit(Fd client, Admission verdict) {
     if ((total & (total - 1)) == 0) {  // log the 1st, 2nd, 4th, 8th...: rate-limited
         logger_.log(LogLevel::Warn, "ip_limit", "server: per-IP limit reached, refusing clients");
     }
-    const std::string_view answer = verdict == Admission::TableFull ? kAnswer503 : kAnswer429;
-    static_cast<void>(
-        sys_.send(client.get(), answer.data(), answer.size(), MSG_NOSIGNAL | MSG_DONTWAIT));
+    answer_if_plain(client, refusal_answer(verdict));
 }  // the descriptor is closed here
 
 /// The buffered-bytes budget is used up (ADR-0040): say so in one send and close, like a refused
@@ -464,9 +447,33 @@ void Server::refuse_for_buffer_budget(Fd client) {
                     "buffer_budget",
                     "server: buffered-bytes budget used up, refusing clients");
     }
-    static_cast<void>(
-        sys_.send(client.get(), kAnswer503.data(), kAnswer503.size(), MSG_NOSIGNAL | MSG_DONTWAIT));
+    answer_if_plain(client, kRefusalAnswer503);
 }  // the descriptor is closed here
+
+/// The prebuilt answer, in one non-blocking send, only on a plain listener (ADR-0021 amendment A1).
+/// Behind a transport wrapper (TLS) the client expects a record of that protocol, so cleartext
+/// HTTP would only read as a garbled record: the close alone is the answer there.
+void Server::answer_if_plain(const Fd& client, std::string_view answer) {
+    if (wrapper_ != nullptr) {
+        return;
+    }
+    static_cast<void>(
+        sys_.send(client.get(), answer.data(), answer.size(), MSG_NOSIGNAL | MSG_DONTWAIT));
+}
+
+/// A peer outside `proxy_protocol_from` on a PROXY listener (ADR-0045): counted, logged on the 1st,
+/// 2nd, 4th... time (a scanner must not flood the log), closed by the caller. No answer: the peer
+/// is not one of ours, and the stream would have had to start with a header.
+void Server::refuse_untrusted_proxy_peer() {
+    main_->metrics().add(Metric::RejectedProxyUntrusted);
+    const std::uint64_t total = main_->metrics().read(Metric::RejectedProxyUntrusted);
+    if ((total & (total - 1)) == 0) {
+        logger_.log(LogLevel::Warn,
+                    "proxy_untrusted",
+                    "server: a peer outside proxy_protocol_from reached the PROXY listener, "
+                    "closing it");
+    }
+}
 
 /// Give the descriptor to another loop. The task must be copyable, so the move-only Fd travels in
 /// a shared_ptr; if the task is never run (the loop is gone) the Fd is closed with it.

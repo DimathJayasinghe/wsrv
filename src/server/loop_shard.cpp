@@ -4,7 +4,10 @@
 #include "net/plain_transport.hpp"
 
 #include <new>
+#include <string_view>
 #include <utility>
+
+#include <sys/socket.h>
 
 namespace wsrv {
 
@@ -89,6 +92,17 @@ void LoopShard::adopt(Fd client, const Endpoint& peer, ConnectionId id) {
     try {
         std::unique_ptr<ITransport> transport =
             std::make_unique<PlainTransport>(std::move(client), shared_.sys);
+        std::shared_ptr<ProxiedClient> proxied;
+        if (shared_.config.proxy_protocol) {
+            // Directly on the socket, under TLS: the header comes before the ClientHello
+            // (ADR-0045).
+            proxied = std::make_shared<ProxiedClient>();
+            const int socket = transport->fd();  // owned by the transport, which outlives the call
+            transport = std::make_unique<ProxyHeaderTransport>(
+                std::move(transport), [this, id, proxied, socket](const ProxyHeaderResult& header) {
+                    return on_proxy_header(header, id, *proxied, socket);
+                });
+        }
         if (shared_.wrapper != nullptr) {
             transport = shared_.wrapper->wrap(std::move(transport));
             if (!transport) {
@@ -100,7 +114,7 @@ void LoopShard::adopt(Fd client, const Endpoint& peer, ConnectionId id) {
             }
         }
         connection = &table_->insert(
-            std::make_unique<Connection>(id, peer, std::move(transport), *context_));
+            std::make_unique<Connection>(id, peer, std::move(transport), *context_, proxied));
     } catch (const std::exception&) {
         give_back(peer);  // never reached the table: nothing else will give the slots back
         shared_.logger.log(
@@ -123,11 +137,56 @@ void LoopShard::abort_all() {
     table_->for_each([](Connection& connection) { connection.abort(); });
 }
 
+/// A client outside `trusted_proxy` is admitted through the per-IP table as soon as its header is
+/// read, so one client behind the balancer cannot make the server do TLS handshakes faster than its
+/// rate allows. A client inside it (a CDN in front of the balancer) is admitted later, from its
+/// forwarded header, by the connection (ADR-0029). The texts are fixed: header bytes are never
+/// logged (T14).
+Result<void> LoopShard::on_proxy_header(const ProxyHeaderResult& header,
+                                        ConnectionId id,
+                                        ProxiedClient& proxied,
+                                        int socket) {
+    if (header.status != ProxyHeaderStatus::Complete) {
+        bank_.add(Metric::RejectedProxyHeader);
+        // The parser's reason is fixed text naming the rule, never header bytes (T14).
+        host_->log(LogRecord{LogLevel::Warn, "proxy_header_refused", header.reason, id, {}});
+        return fail(ErrorCode::ConnectionClosed, "PROXY header refused");
+    }
+    proxied.source = proxy_source_endpoint(header.source);
+    if (!proxied.source || shared_.ip_limits == nullptr ||
+        is_trusted_proxy(shared_.config.trusted_proxies, *proxied.source)) {
+        return {};
+    }
+    const Admission verdict = shared_.ip_limits->admit(*proxied.source);
+    if (verdict != Admission::Admitted) {
+        bank_.add(refusal_metric(verdict));
+        std::string peer;  // the client the header named, only with log_peer (ADR-0037 section 4)
+        if (shared_.config.log_peer) {
+            peer = format_endpoint(*proxied.source);
+        }
+        host_->log(LogRecord{LogLevel::Warn,
+                             "ip_limit",
+                             "per-IP limit reached behind a PROXY balancer, closing the connection",
+                             id,
+                             peer});
+        // Nothing was written yet, so the prebuilt answer fits; only in clear on a plain listener
+        // (ADR-0021 amendment A1).
+        if (shared_.wrapper == nullptr) {
+            const std::string_view answer = refusal_answer(verdict);
+            static_cast<void>(shared_.sys.send(
+                socket, answer.data(), answer.size(), MSG_NOSIGNAL | MSG_DONTWAIT));
+        }
+        return fail(ErrorCode::ConnectionClosed, "per-IP limit reached");
+    }
+    proxied.slot = proxied.source;
+    return {};
+}
+
 /// The global slot and the per-IP slot a connection took at accept (Server::on_accept). A trusted
 /// proxy took none (ADR-0029): the connection gives back the slot of the client it admitted.
 void LoopShard::give_back(const Endpoint& peer) {
     shared_.live.fetch_sub(1);
-    if (shared_.ip_limits != nullptr && !is_trusted_proxy(shared_.config.trusted_proxies, peer)) {
+    if (shared_.ip_limits != nullptr && accept_takes_ip_slot(shared_.config, peer)) {
         shared_.ip_limits->release(peer);
     }
 }

@@ -15,7 +15,9 @@ constexpr std::size_t kMaxLiteral = 45;  // INET6_ADDRSTRLEN - 1: the longest te
 }  // namespace
 
 Result<Endpoint> parse_endpoint(std::string_view ip, std::uint16_t port) {
-    if (ip.empty() || ip.size() > kMaxLiteral) {
+    // inet_pton reads a C string: a NUL inside the view would end the literal early and the rest
+    // would be ignored, so "10.0.0.1\0junk" must be refused here.
+    if (ip.empty() || ip.size() > kMaxLiteral || ip.find('\0') != std::string_view::npos) {
         return fail(ErrorCode::InvalidArgument, "not an IP address literal");
     }
     std::array<char, kMaxLiteral + 1> text{};  // inet_pton needs a terminated string
@@ -37,6 +39,18 @@ Result<Endpoint> parse_endpoint(std::string_view ip, std::uint16_t port) {
         std::memcpy(endpoint.address.data(), &address, 4);
     }
     return endpoint;
+}
+
+bool is_loopback(const Endpoint& endpoint) noexcept {
+    if (!endpoint.v6) {
+        return endpoint.address[0] == 127;
+    }
+    for (std::size_t i = 0; i + 1 < endpoint.address.size(); ++i) {
+        if (endpoint.address[i] != 0) {
+            return false;
+        }
+    }
+    return endpoint.address.back() == 1;
 }
 
 std::string format_endpoint(const Endpoint& endpoint) {

@@ -30,6 +30,10 @@ wsrv_add_fuzzer(fuzz_base64 fuzz_base64.cpp wsrv::crypto)
 wsrv_add_fuzzer(fuzz_sha1 fuzz_sha1.cpp wsrv::crypto)
 wsrv_add_fuzzer(fuzz_http_request fuzz_http_request.cpp wsrv::http)
 wsrv_add_fuzzer(fuzz_publish_request fuzz_publish_request.cpp wsrv::http)
+wsrv_add_fuzzer(fuzz_proxy_header fuzz_proxy_header.cpp wsrv::http)
+wsrv_add_fuzzer(fuzz_host_header fuzz_host_header.cpp "wsrv::http;wsrv::net")
+wsrv_add_fuzzer(fuzz_ip_net fuzz_ip_net.cpp wsrv::server)
+wsrv_add_fuzzer(fuzz_client_address fuzz_client_address.cpp wsrv::server)
 wsrv_add_fuzzer(fuzz_admin_http fuzz_admin_http.cpp wsrv::server)
 wsrv_add_fuzzer(fuzz_handshake fuzz_handshake.cpp wsrv::protocol)
 wsrv_add_fuzzer(fuzz_frame_parser fuzz_frame_parser.cpp wsrv::protocol)
@@ -42,10 +46,8 @@ else()
 endif()
 wsrv_add_fuzzer(fuzz_ipc_frame fuzz_ipc_frame.cpp wsrv::ipc)
 wsrv_add_fuzzer(fuzz_handshake_blob fuzz_handshake_blob.cpp wsrv::capi)
-# What a peer's bytes can do to a log line (ADR-0037 and amendment A1), and the parsers of what a
-# proxy and a client write into headers (ADR-0029, RFC 9112 section 3.2): audit roadmap P1.4.
+# What a peer's bytes can do to a log line (ADR-0037 and amendment A1): audit roadmap P1.4.
 wsrv_add_fuzzer(fuzz_log_line fuzz_log_line.cpp wsrv::base)
-wsrv_add_fuzzer(fuzz_client_ip fuzz_client_ip.cpp wsrv::server)
 
 # permessage-deflate inflater (ADR-0020): zlib behind IMessageInflater, fed hostile bytes.
 if(WSRV_ENABLE_DEFLATE)

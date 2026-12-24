@@ -2,6 +2,7 @@
 // wss:// end to end: the real Server with TLS on a loopback port, an OpenSSL client over a real
 // socket. ADR-0019 sections 4 and 9; edge cases EC-T01 to EC-T07.
 #include "net/transport_wrapper.hpp"
+#include "server/client_ip.hpp"
 #include "server/server_builder.hpp"
 #include "support/running_server.hpp"
 #include "support/tls_client.hpp"
@@ -214,6 +215,25 @@ TEST(TlsServer, APlainHttpRequestOnTheTlsPortIsClosed) {  // EC-T02
     EXPECT_TRUE(honest.upgrade());
 }
 
+// ADR-0021 amendment A1: an address over its limit is refused at accept. On a plain port that is a
+// prebuilt 429; on a TLS port the client expects a TLS record, so it gets no bytes at all, only the
+// close (a cleartext "HTTP/1.1 429" there reads as a garbled record, "wrong version number").
+TEST(TlsServer, AnAddressOverItsLimitIsClosedWithoutACleartextAnswer) {
+    Tls tls;
+    EchoFactory factory;
+    wsrv::ServerBuilder builder = builder_for(factory, tls.wrapper.get());
+    builder.config().max_connections_per_ip = 1;
+    builder.config().max_new_connections_per_ip_per_second = 0;
+    RunningServer running{std::move(builder)};
+    TlsClient first{running.port()};
+    ASSERT_TRUE(first.upgrade());  // holds the one slot of 127.0.0.1
+    TcpClient second{running.port()};
+    ASSERT_TRUE(second.valid());
+    EXPECT_EQ(second.read_all(), "") << "no cleartext answer on a TLS port";
+    EXPECT_TRUE(second.wait_for_eof());
+    EXPECT_TRUE(echoes(first, 10)) << "the client inside its limit is not disturbed";
+}
+
 TEST(TlsServer, ATlsClientOnAPlainPortIsClosed) {  // EC-T02, EC-H22
     EchoFactory factory;
     RunningServer running{builder_for(factory, nullptr)};
@@ -314,6 +334,72 @@ TEST(TlsServer, AWrapperThatFailsDropsTheConnectionAndTheServerCarriesOn) {
         EXPECT_TRUE(client.wait_for_eof());
     }
     EXPECT_EQ(wrapper.calls.load(), 3);
+}
+
+// ---- the PROXY protocol under TLS (ADR-0045)
+// ----------------------------------------------------- The balancer's header comes in clear before
+// the ClientHello: it must be read below TLS, or every wss:// connection behind a TCP load balancer
+// fails while the ws:// tests pass.
+
+wsrv::ServerBuilder behind_balancer(EchoFactory& factory, wsrv::ITransportWrapper& wrapper) {
+    wsrv::ServerBuilder builder = builder_for(factory, &wrapper);
+    builder.config().proxy_protocol = true;
+    builder.config().proxy_protocol_from.push_back(*wsrv::parse_ip_net("127.0.0.0/8"));
+    return builder;
+}
+
+TEST(TlsServerProxyProtocol, AVersionOneHeaderBeforeTheClientHelloIsReadBelowTls) {
+    EchoFactory factory;
+    Tls tls;
+    RunningServer running{behind_balancer(factory, *tls.wrapper)};
+    wsrv::test::TlsClientOptions options;
+    options.prelude = "PROXY TCP4 203.0.113.9 192.0.2.1 5000 443\r\n";
+    TlsClient client{running.port(), options};
+    ASSERT_TRUE(client.tls_connected());
+    ASSERT_TRUE(client.upgrade());
+    EXPECT_TRUE(echoes(client, 1000));
+}
+
+TEST(TlsServerProxyProtocol, AVersionTwoHeaderBeforeTheClientHelloIsReadBelowTls) {
+    EchoFactory factory;
+    Tls tls;
+    RunningServer running{behind_balancer(factory, *tls.wrapper)};
+    wsrv::test::TlsClientOptions options;
+    // PROXY TCP over IPv4: 203.0.113.9:5000 -> 192.0.2.1:443, as AWS NLB sends it.
+    options.prelude = std::string{"\r\n\r\n\0\r\nQUIT\n\x21\x11\x00\x0c", 16} +
+                      std::string{"\xcb\x00\x71\x09\xc0\x00\x02\x01\x13\x88\x01\xbb", 12};
+    TlsClient client{running.port(), options};
+    ASSERT_TRUE(client.tls_connected());
+    ASSERT_TRUE(client.upgrade());
+    EXPECT_TRUE(echoes(client, 1000));
+}
+
+// ADR-0021 amendment A1: a client the header names that is over its per-IP limit is refused at the
+// header. Behind TLS that is the close alone: no cleartext 429 where a TLS record is expected.
+TEST(TlsServerProxyProtocol, AClientOverItsLimitIsClosedWithoutACleartextAnswer) {
+    EchoFactory factory;
+    Tls tls;
+    wsrv::ServerBuilder builder = behind_balancer(factory, *tls.wrapper);
+    builder.config().max_connections_per_ip = 1;
+    builder.config().max_new_connections_per_ip_per_second = 0;
+    RunningServer running{std::move(builder)};
+    constexpr std::string_view kHeader = "PROXY TCP4 203.0.113.9 192.0.2.1 5000 443\r\n";
+    wsrv::test::TlsClientOptions options;
+    options.prelude = std::string{kHeader};
+    TlsClient first{running.port(), options};
+    ASSERT_TRUE(first.upgrade());  // 203.0.113.9 holds its one slot
+    TcpClient again{running.port()};
+    ASSERT_TRUE(again.send(kHeader));
+    EXPECT_EQ(again.read_all(), "") << "no cleartext answer on a TLS port";
+    EXPECT_TRUE(again.wait_for_eof());
+}
+
+TEST(TlsServerProxyProtocol, AClientHelloWithoutAHeaderIsRefused) {
+    EchoFactory factory;
+    Tls tls;
+    RunningServer running{behind_balancer(factory, *tls.wrapper)};
+    TlsClient client{running.port()};
+    EXPECT_FALSE(client.tls_connected());
 }
 
 }  // namespace

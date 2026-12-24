@@ -131,8 +131,8 @@ Result<void> EmbeddedConfig::set(std::string_view key, std::string_view value) {
     return fail(ErrorCode::InvalidConfig, "config: unknown key");
 }
 
-/// The pub/sub keys (ADR-0027) and the logging keys (ADR-0037), in their own table so `set` stays
-/// within the size the linter allows.
+/// The pub/sub keys (ADR-0027), the logging keys (ADR-0037) and the PROXY protocol keys
+/// (ADR-0045), in their own table so `set` stays within the size the linter allows.
 /// @return nothing when `key` is not one of them.
 std::optional<Result<void>> EmbeddedConfig::set_more_key(std::string_view key,
                                                          std::string_view value) {
@@ -152,6 +152,9 @@ std::optional<Result<void>> EmbeddedConfig::set_more_key(std::string_view key,
                  &EmbeddedConfig::set_broker_max_topics_per_connection},
         KeyEntry{"broker_max_subscriptions", &EmbeddedConfig::set_broker_max_subscriptions},
         KeyEntry{"broker_max_payload_bytes", &EmbeddedConfig::set_broker_max_payload_bytes},
+        KeyEntry{"proxy_protocol", &EmbeddedConfig::set_proxy_protocol},
+        KeyEntry{"proxy_protocol_from", &EmbeddedConfig::add_proxy_protocol_from},
+        KeyEntry{"handshake_timeout_ms", &EmbeddedConfig::set_handshake_timeout_ms},
     };
     for (const KeyEntry& entry : kMoreKeys) {
         if (entry.name == key) {
@@ -590,6 +593,33 @@ Result<void> EmbeddedConfig::add_trusted_proxy(std::string_view value) {
     return {};
 }
 
+/// ADR-0045: needs proxy_protocol_from as well, which the server's validation checks once every
+/// key is in (the keys may come in any order).
+Result<void> EmbeddedConfig::set_proxy_protocol(std::string_view value) {
+    const std::optional<bool> flag = parse_bool(value);
+    if (!flag) {
+        return fail(ErrorCode::InvalidConfig, "config: a boolean is true, false, 1 or 0");
+    }
+    server_.proxy_protocol = *flag;
+    return {};
+}
+
+Result<void> EmbeddedConfig::add_proxy_protocol_from(std::string_view value) {
+    const Result<IpNet> net = parse_ip_net(value);
+    if (!net) {
+        return std::unexpected{net.error()};
+    }
+    if (server_.proxy_protocol_from.size() >= kMaxTrustedProxies) {
+        return fail(ErrorCode::InvalidConfig, "config: too many proxy_protocol_from entries");
+    }
+    try {
+        server_.proxy_protocol_from.push_back(*net);
+    } catch (const std::bad_alloc&) {
+        return fail(ErrorCode::ResourceExhausted, "config: out of memory");
+    }
+    return {};
+}
+
 Result<void> EmbeddedConfig::set_client_ip_header(std::string_view value) {
     if (!is_header_name(value)) {
         return fail(ErrorCode::InvalidConfig, "config: client_ip_header needs a header name");
@@ -609,6 +639,16 @@ Result<void> EmbeddedConfig::set_handshake_decision_timeout_ms(std::string_view 
                     "config: handshake_decision_timeout_ms needs a number above 0");
     }
     server_.handshake_decision_timeout = std::chrono::milliseconds{*number};
+    return {};
+}
+
+Result<void> EmbeddedConfig::set_handshake_timeout_ms(std::string_view value) {
+    const auto number = parse_number<std::int64_t>(value);
+    if (!number || *number <= 0) {
+        return fail(ErrorCode::InvalidConfig,
+                    "config: handshake_timeout_ms needs a number above 0");
+    }
+    server_.handshake_timeout = std::chrono::milliseconds{*number};  // at most 24 h: validate()
     return {};
 }
 

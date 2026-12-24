@@ -36,7 +36,7 @@ extern "C" {
 
 /* (major << 16) | minor. Compare the major with the one you compiled against. From 1.0 the major
  * changes only with wsrv 2.0 and a minor only adds (ADR-0016 amendment A4). */
-#define WSRV_ABI_VERSION ((1u << 16) | 1u) /* 1.1: the key max_buffered_bytes (ADR-0040) */
+#define WSRV_ABI_VERSION ((1u << 16) | 3u) /* 1.3: the key handshake_timeout_ms (ROADMAP R5); 1.2: proxy_protocol, proxy_protocol_from (ADR-0045), log_format, log_stream (ADR-0037 A1), first_connection_id (ADR-0044) */
 WSRV_API uint32_t wsrv_abi_version(void);
 
 typedef enum wsrv_status {
@@ -124,8 +124,21 @@ WSRV_API void wsrv_config_free(wsrv_config *config); /* NULL is fine */
  *                        believed; repeatable, at most 64, default none (feature off). Behind such
  *                        a proxy the per-IP limits and the peer address in events are the client's.
  *   client_ip_header     the header naming the client, default "X-Forwarded-For" (read as a list,
- *                        rightmost untrusted entry); any other name is read as one address.
+ *                        rightmost untrusted entry); "Forwarded" is read as RFC 7239, the same
+ *                        walk over its for= nodes (since the release after 1.2.0; no new key, so
+ *                        the ABI minor is unchanged); any other name is read as one address.
+ *   proxy_protocol       (1.2) "true": every connection must begin with a PROXY protocol header,
+ *                        v1 or v2, from a peer inside proxy_protocol_from (required); other peers
+ *                        are closed at accept. The header's source is the client address; on such
+ *                        a listener trusted_proxy applies only to that source. Default false.
+ *   proxy_protocol_from  (1.2) an address or CIDR of a TCP load balancer allowed to send the
+ *                        header; repeatable, at most 64, never 0.0.0.0/0 or ::/0; only with
+ *                        proxy_protocol.
  *   handshake_decision_timeout_ms  how long the host has to answer, default 3000 (> 0)
+ *   handshake_timeout_ms (1.3) from accept to a complete upgrade request, default 5000 (> 0, at
+ *                        most 24 h): the PROXY header and the TLS handshake are inside it. Too
+ *                        long lets a slow client hold a connection (Slowloris); too short cuts off
+ *                        slow networks.
  *   max_pending_handshakes  most upgrades waiting at once, default 256 (> 0); more get 503
  *   max_pending_send_bytes  per loop, the most payload bytes of wsrv_send_* calls waiting for the
  *                        loop, default 67108864 (1 .. 1073741824); over it a send returns

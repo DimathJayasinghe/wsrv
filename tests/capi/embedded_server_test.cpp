@@ -266,6 +266,49 @@ TEST(EmbeddedServer, ABindFailureIsReportedByStartAndNotLater) {
     EXPECT_FALSE((*second)->running());
 }
 
+// ---- check(): what start() would refuse, without starting (wsrvd --check-config, ROADMAP D1) ----
+
+TEST(EmbeddedServerCheck, AUsableConfigurationPassesAndNothingIsListening) {
+    EmbeddedConfig config = base_config();
+    ASSERT_TRUE(
+        config.set("listen_port", "1").has_value());  // a bind would fail; a check does not bind
+    auto server = EmbeddedServer::create(config);
+    ASSERT_TRUE(server.has_value());
+    EXPECT_TRUE((*server)->check().has_value()) << (*server)->start_error();
+    EXPECT_FALSE((*server)->running());
+    EXPECT_EQ((*server)->port(), 0);
+}
+
+TEST(EmbeddedServerCheck, ASettingStartWouldRefuseIsRefusedWithTheSameReason) {
+    EmbeddedConfig config = base_config();
+    ASSERT_TRUE(config.set("threads", "0").has_value());
+    auto server = EmbeddedServer::create(config);
+    ASSERT_TRUE(server.has_value());
+    const Result<void> checked = (*server)->check();
+    ASSERT_FALSE(checked.has_value());
+    EXPECT_EQ(checked.error().code, ErrorCode::InvalidConfig);
+    EXPECT_NE((*server)->start_error().find("threads"), std::string::npos);
+}
+
+TEST(EmbeddedServerCheck, TheProxyProtocolWithoutBalancersIsRefused) {  // ADR-0045
+    EmbeddedConfig config = base_config();
+    ASSERT_TRUE(config.set("proxy_protocol", "true").has_value());
+    auto server = EmbeddedServer::create(config);
+    ASSERT_TRUE(server.has_value());
+    ASSERT_FALSE((*server)->check().has_value());
+    EXPECT_NE((*server)->start_error().find("proxy_protocol_from"), std::string::npos);
+}
+
+TEST(EmbeddedServerCheck, ACertificateThatCannotBeLoadedIsRefused) {
+    EmbeddedConfig config = base_config();
+    ASSERT_TRUE(config.set("tls_cert", "/nonexistent/wsrv-check/cert.pem").has_value());
+    ASSERT_TRUE(config.set("tls_key", "/nonexistent/wsrv-check/key.pem").has_value());
+    auto server = EmbeddedServer::create(config);
+    ASSERT_TRUE(server.has_value());
+    ASSERT_FALSE((*server)->check().has_value());
+    EXPECT_FALSE((*server)->start_error().empty());
+}
+
 TEST(EmbeddedServer, AnUnusableConfigurationIsReportedByStartWithTheReason) {
     EmbeddedConfig config = base_config();
     ASSERT_TRUE(config.set("threads", "0").has_value());  // well formed, but not usable
@@ -275,6 +318,21 @@ TEST(EmbeddedServer, AnUnusableConfigurationIsReportedByStartWithTheReason) {
     ASSERT_FALSE(result.has_value());
     EXPECT_EQ(result.error().code, ErrorCode::InvalidConfig);
     EXPECT_NE((*server)->start_error().find("threads"), std::string::npos);
+}
+
+TEST(EmbeddedServer, TheProxyProtocolWithoutTrustedProxiesIsRefusedAtStartNamingTheKey) {
+    // ADR-0045: a header believed from nobody would close every connection; the keys may come in
+    // any order, so the pair is judged when the server starts.
+    EmbeddedConfig config = base_config();
+    ASSERT_TRUE(config.set("proxy_protocol", "true").has_value());
+    auto server = EmbeddedServer::create(config);
+    ASSERT_TRUE(server.has_value());
+    const Result<void> result = (*server)->start();
+    ASSERT_FALSE(result.has_value());
+    EXPECT_EQ(result.error().code, ErrorCode::InvalidConfig);
+    EXPECT_NE((*server)->start_error().find("proxy_protocol"), std::string::npos)
+        << (*server)->start_error();
+    EXPECT_NE((*server)->start_error().find("proxy_protocol_from"), std::string::npos);
 }
 
 TEST(EmbeddedServer, EventQueueLimitsTooSmallAreRefusedAtCreate) {

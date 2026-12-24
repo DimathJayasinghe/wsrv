@@ -33,6 +33,8 @@ Everything is a key. Put it where your platform keeps configuration:
 | A config file | `--config=/etc/wsrv/wsrvd.conf`, lines `key = value` |
 | Flags | `--max-connections=20000` |
 
+Before you deploy, run the same settings with **`wsrvd --check-config`** (add it to the command line, keep the environment): it prints the values in effect after all three layers, secrets as `<set>`, and what a start would warn about, opens nothing, and exits 1 with the reason if a start would refuse the configuration (OPERATIONS section 7).
+
 Precedence: **environment, then `--config` and flags in order; later wins.** A repeatable key (`allow_origin`, `trusted_proxy`, `handshake_forward_header`, `tls_sni`) takes a comma list in one variable. An empty variable counts as unset; an **unknown `WSRVD_*` variable stops the start** and names itself, so a typo cannot silently weaken a setting. **Secrets are never environment variables**: put each token in a file (mode 0600) and name the file (`ipc_token_file`, `publish_token_file`); Kubernetes mounts these from a Secret.
 
 The settings most deployments need:
@@ -92,7 +94,9 @@ app.example.com {
 }
 ```
 
-**Traefik, Envoy, HAProxy, AWS ALB and other proxies:** all upgrade WebSockets; keep their idle timeout above 30 s (ALB's default of 60 s is fine) and make sure they append the client to `X-Forwarded-For`. Then set `WSRVD_TRUSTED_PROXY` to their address range. A PROXY-protocol-only TCP balancer is not supported yet: raise the per-IP limits instead (ADR-0029 section 6).
+**Traefik, Envoy, HAProxy, AWS ALB and other proxies:** all upgrade WebSockets; keep their idle timeout above 30 s (ALB's default of 60 s is fine) and make sure they append the client to `X-Forwarded-For`. Then set `WSRVD_TRUSTED_PROXY` to their address range.
+
+**A TCP load balancer** (AWS NLB, HAProxy in `mode tcp`, nginx `stream`, TLS passthrough to `wsrvd`) cannot add a header. Turn on its PROXY protocol and set `WSRVD_PROXY_PROTOCOL=true` with `WSRVD_PROXY_PROTOCOL_FROM` set to the balancers' addresses (not `WSRVD_TRUSTED_PROXY`, which is for HTTP proxies; on AWS also turn client-IP preservation off); switch both ends together, because each refuses the other's traffic otherwise (OPERATIONS 1.2.4, ADR-0045).
 
 Match `allow_origin` to the page's origin as the browser sends it (`https://app.example.com`), not to the proxy.
 

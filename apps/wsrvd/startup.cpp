@@ -16,12 +16,14 @@ namespace {
 constexpr std::string_view kConfigFlag = "--config=";
 constexpr std::string_view kEnvironmentPrefix = "WSRVD_";
 constexpr std::string_view kHealthcheckFlag = "--healthcheck";
+constexpr std::string_view kCheckConfigFlag = "--check-config";
 constexpr std::string_view kGenerateTokenFlag = "--generate-token";
 constexpr std::string_view kGenerateTokenPrefix = "--generate-token=";
 
 /// The keys that may be given several times (ADR-0030 section 1): one variable carries a comma list.
 [[nodiscard]] bool repeatable(std::string_view key) noexcept {
     return key == "allow_origin" || key == "handshake_forward_header" || key == "trusted_proxy" ||
+           key == "proxy_protocol_from" ||
            key == "tls_sni";
 }
 
@@ -196,6 +198,8 @@ Result<void> apply_arguments(Startup& startup, std::span<const std::string_view>
     for (const std::string_view arg : args) {
         if (arg == kHealthcheckFlag) {
             startup.healthcheck = true;
+        } else if (arg == kCheckConfigFlag) {
+            startup.check_config = true;
         } else if (const Result<void> done = apply(startup.config, arg); !done) {
             return done;
         }
@@ -326,6 +330,10 @@ constexpr std::string_view kUsageText =
            "                             key=value line under the same names (for a log collector)\n"
            "  --log-stream=stderr|stdout (stderr)  where the lines go; stdout for a collector that\n"
            "                             treats everything on stderr as an error\n"
+           "  --check-config             read and check everything a start would (the\n"
+           "                             environment, --config files, flags, token files), print\n"
+           "                             the settings in use (secrets as <set>) and what a start\n"
+           "                             would warn about, open nothing; exit 0 = usable, 1 = not\n"
            "  --healthcheck              probe the running daemon (GET /healthz on the admin port,\n"
            "                             else connect to the websocket port and, for a Unix socket, the IPC socket);\n"
            "                             exit 0 = healthy, 1 = not; reads the same settings\n"
@@ -356,7 +364,14 @@ constexpr std::string_view kUsageText =
            "  --max-connections-per-ip=N (100)  --max-new-connections-per-ip-per-second=N (50)\n"
            "                             per client address (IPv6: per /64); over a limit the\n"
            "                             client gets 429; 0 = no limit (behind a proxy every user\n"
-           "                             is one address: raise or switch off)\n"
+           "                             is one address: list the proxy below instead)\n"
+           "  --trusted-proxy=ADDR|CIDR  a proxy or load balancer of yours (repeatable): its\n"
+           "                             X-Forwarded-For names the client (--client-ip-header:\n"
+           "                             also Forwarded, RFC 7239, or a one-address header)\n"
+           "  --proxy-protocol=BOOL (false)  --proxy-protocol-from=ADDR|CIDR (repeatable)\n"
+           "                             every connection begins with a PROXY v1/v2 header from one\n"
+           "                             of these TCP load balancers (AWS NLB, HAProxy, nginx\n"
+           "                             stream); other peers are closed\n"
            "  --max-buffered-bytes=BYTES (1 GiB)  the bytes all connections may hold in unfinished\n"
            "                             messages and unwritten output; over it new clients get\n"
            "                             503 (set about half the memory limit: OPERATIONS 1.2.3)\n"
@@ -405,6 +420,9 @@ Result<Startup> prepare(std::span<const std::string_view> args,
     }
     if (const Result<void> done = startup.config.finish(); !done) {
         return std::unexpected{done.error()};
+    }
+    if (startup.healthcheck && startup.check_config) {
+        return fail(ErrorCode::InvalidConfig, "--healthcheck and --check-config are two modes");
     }
     if (startup.healthcheck) {
         return startup;  // it only looks at the sockets: no secret needs reading

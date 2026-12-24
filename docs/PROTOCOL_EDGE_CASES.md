@@ -10,7 +10,7 @@ Column "Expected" is the required server behaviour. Close codes per RFC 6455 §7
 |---|---|---|
 | EC-H01 | Method not `GET` | 405 + `Allow: GET`, close |
 | EC-H02 | HTTP/1.0 or version < 1.1 | 400 / 505, close |
-| EC-H03 | Missing `Host` | 400 |
+| EC-H03 | Missing or invalid `Host` (RFC 9112 section 3.2: one host and an optional port; a bracketed IPv6 literal follows RFC 3986, so an IPv4 part has no leading zero) | 400 |
 | EC-H04 | Duplicate `Host` / `Sec-WebSocket-Key` / `Sec-WebSocket-Version` | 400 |
 | EC-H05 | `Upgrade` missing or not `websocket` (any case: `WebSocket`, `WEBSOCKET` OK) | 400. (An Upgrade to another protocol is a request this endpoint does not serve; RFC 9110 lets a server ignore Upgrade. 426 is used for an unsupported `Sec-WebSocket-Version`, EC-H08.) |
 | EC-H06 | `Connection` lacks `upgrade` token; token list (`keep-alive, Upgrade`) | Case-insensitive token match; list accepted |
@@ -146,7 +146,7 @@ Column "Expected" is the required server behaviour. Close codes per RFC 6455 §7
 | EC-N18 | IPv6, dual-stack, `IPV6_V6ONLY`, IPv4-mapped peer addresses in per-IP limits | Correct normalisation |
 | EC-N19 | Listen backlog full / SYN flood | Kernel-level; document `somaxconn`, `tcp_syncookies` |
 | EC-N20 | Port already in use / permission denied at startup | Clear config error, non-zero exit |
-| EC-N21 | X-Forwarded-For and single-address client headers (ADR-0029); PROXY protocol is not implemented | Read only when the TCP peer is in `trusted_proxy`, otherwise ignored; rightmost untrusted entry; anything unusable keeps the proxy address (stricter limits) |
+| EC-N21 | X-Forwarded-For, `Forwarded` (RFC 7239, ADR-0029 A1) and single-address client headers (ADR-0029); the PROXY protocol v1/v2 (ADR-0045) | Header read only when the TCP peer is in `trusted_proxy`, otherwise ignored; rightmost untrusted entry; anything unusable keeps the proxy address (stricter limits). `Forwarded`: elements split at commas outside quoted-strings, per line; an element the walk reaches without a usable `for` (none, twice, `unknown`, `_obfuscated`, broken grammar, a quote the client left open that swallowed the proxy's element) gives the proxy address, never a step past it. PROXY: with `proxy_protocol` on, a peer outside `proxy_protocol_from` is closed at accept, a connection that does not begin with a valid v1/v2 header (107 / 536 bytes at most, split headers tolerated until `handshake_timeout`) is closed without an answer, the header is read under TLS, the named client is admitted through the per-IP limits before TLS, LOCAL/UNKNOWN keep the balancer and never read the forwarded header (it would be the client's own claim) |
 | EC-N22 | Forced shutdown or `stop()` with connections on worker loops | Every Open is followed by exactly one Close on every loop (each shard reports its own connections when it ends) |
 | EC-N23 | The loop refuses a command (task queue full) that lifts a read pause | Not forgotten: retried at the next poll; the connection is never left read-paused |
 | EC-N24 | A connection ends inside `on_open` (a pause whose registration change fails) | No timer is armed on the finished connection; `arm()` refuses on a released one |
@@ -182,6 +182,7 @@ Column "Expected" is the required server behaviour. Close codes per RFC 6455 §7
 | EC-T05 | Renegotiation attempt | Refused |
 | EC-T06 | Large write with partial `SSL_write` retry semantic (same buffer) | Correct |
 | EC-T07 | Slow TLS handshake (slowloris) | Handshake timeout |
+| EC-T08 | A connection refused at accept on a TLS port (per-IP limit, buffered-bytes budget) | Closed without a byte: no cleartext 429/503 (ADR-0021 A1; `TlsServer.AnAddressOverItsLimitIsClosedWithoutACleartextAnswer`) |
 
 ## 8. permessage-deflate (EC-D) — M9
 
@@ -204,7 +205,7 @@ Column "Expected" is the required server behaviour. Close codes per RFC 6455 §7
 | Autobahn sections 1–10 | EC-F, EC-U, EC-C core |
 | Autobahn 12–13 | EC-D |
 | Unit + property tests | splitting, checked math, state machine |
-| Fuzzers | EC-H14/15, EC-F21/22, EC-U09, EC-D04 |
+| Fuzzers | EC-H03 (`fuzz_host_header`), EC-H14/15, EC-F21/22, EC-U09, EC-D04 |
 | Integration (real sockets, fault injection) | EC-N, EC-A, EC-H20/21/26 |
 | Soak / chaos | EC-N09–N15 |
 
@@ -237,7 +238,8 @@ Column "Expected" is the required server behaviour. Close codes per RFC 6455 §7
 | T4 `RLIMIT_NOFILE` check at start (OPERATIONS section 4; ADR-0022) | done (M10 slice 1b) | `FdBudget.*`, `ServerBuilder.ADescriptorLimitBelowTheCap*`, `ServerBuilder.ALowSoftLimitIsRaised*` |
 | EC-N05 accept-error metric, T4 refusal counters (global cap, per-IP by reason), EC-N09 slow-consumer counter, handshake refusal and close-class counters (ADR-0023) | done (M10 slice 2a) | `Metrics.*`, `MetricBanks.*`, `MetricsText.*`, `AcceptorTest.AcceptErrorsAreCounted*`, `ConnectionTest.*Counted*`, `ConnectionTest.MessagesAndBytes*`, `ServerMetrics.*` |
 | T21 admin listener: the three pages, bounds (clients, head size, deadline), off by default, readiness on shutdown (ADR-0023) | done (M10 slice 2b) | `AdminHttp.*`, `AdminServer.*`, `EmbeddedConfig.*Admin*`, `EmbeddedServer.*Admin*`, `DaemonConfig.TheAdmin*`, `Usage.NamesTheAdmin*` |
-| EC-N21 client address behind a trusted proxy (ADR-0029): rightmost untrusted entry, spoofed header ignored from untrusted peers, slot per client, fail safe to the proxy address | done (1.0 readiness) | `ClientIpNet.*`, `ClientIpList.*`, `ClientIpSingle.*`, `ClientIpServer.*`, `EmbeddedConfig.*TrustedProxies*` |
+| EC-N21 client address behind a trusted proxy (ADR-0029): rightmost untrusted entry, spoofed header ignored from untrusted peers, slot per client, fail safe to the proxy address | done (1.0 readiness; `Forwarded` after 1.2.0) | `ClientIpNet.*`, `ClientIpList.*`, `ClientIpSingle.*`, `ClientIpForwarded.*`, `ForwardedElements.*`, `ForwardedFor.*`, `ClientIpServer.*`, `EmbeddedConfig.*TrustedProxies*`, `fuzz_client_address` |
+| EC-N21 the PROXY protocol (ADR-0045): every rule of the v1 and v2 formats, split headers, bytes behind the header handed out at once, untrusted peers closed, missing header closed, per-IP limits on the named client, LOCAL health checks, CDN chain, TLS behind the header | done (2026-12-22) | `ProxyHeaderV1.*`, `ProxyHeaderV2.*`, `ProxyHeaderTransport.*`, `ProxyProtocolServer.*`, `TlsServerProxyProtocol.*`, `fuzz_proxy_header` |
 | EC-N26 (global buffered-bytes budget, ADR-0040) | done | `BufferBudgetServer.*`, `BufferLedger.*`, `ConnectionTest.TheChargeIsGivenBack*`, `ConnectionTest.APartialMessageIsChargedToTheBudget*`, `Session.BufferedInputBytes*`, `Session.BufferedOutputBytes*` |
 | EC-N27 (admin `/metrics` credential, ADR-0041) | done | `BearerCredential.*`, `AdminHttpToken.*`, `AdminServerToken.*`, `EmbeddedServer.TheAdminTokenGuardsMetricsAndNotTheProbes`, `Healthcheck.ARealAdminListenerThatGuardsMetricsStillAnswersTheProbe`, `DaemonConfig.TheAdminToken*`, `StartupTest.*AdminToken*`, `EmbeddedConfig.TheAdminToken*` |
 | EC-N28 (a message that can never be sent is refused, ADR-0043) | done | `OutboundScheduler.LargestMessage*`, `OutboundScheduler.ATinyQueue*`, `MessageCapTest.*`, `EmbeddedConfig.TheOutboundCap*`, `EmbeddedConfig.TheDefaultQueue*`, `EmbeddedConfig.*BrokerPayloadBound*`, `EmbeddedConfig.ThePublishBodyBound*`, `DaemonConfig.The*FrameLimit*`, `DaemonConfig.AnExplicitFrameLimitAboveTheQueue*`, and against a real daemon `php_pusher_interop` (the `$queue` checks) |
