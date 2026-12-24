@@ -4,8 +4,8 @@ What is done, what is next, open questions and decisions, so a new session can c
 
 ## State (2026-12-24)
 
-- **Base:** `develop` at `c54eb30`, `main` at `e84c1d6` (1.2.0 released, both in step). PR #141 (`feat/audit-followups`, close-code metrics, DELIVERY.md, fuzz-long workflow) is still open against `develop`; expect small conflicts in `src/base/metrics.hpp`, `CHANGELOG.md` and `docs/OPERATIONS.md`.
-- **Branches:** `feat/fuzz-address-parsers` (R2, local).
+- **Base:** `develop` at `4755675` (R2 merged), `main` at `e84c1d6` (1.2.0). PR #141 (`feat/audit-followups`, close-code metrics, DELIVERY.md, fuzz-long workflow) is still open against `develop`; expect small conflicts in `src/base/metrics.hpp`, `CHANGELOG.md` and `docs/OPERATIONS.md`.
+- **Branches:** `feat/forwarded-header` (D3).
 
 ## Done
 
@@ -26,17 +26,16 @@ Tag `v1.2.0` on `main` at `ef6f7c1`, reached through `v1.2.0-rc.2` (`rc.1` was s
 
 ## In progress (after 1.2.0)
 
-- **R2, fuzz targets for the client-address parsers** (branch `feat/fuzz-address-parsers`, from `develop`): `fuzz_client_address` (metamorphic relations: append trusted, append untrusted, prepend anything, split at a comma, caps), `fuzz_ip_net` (round trip, bit flips, `covers_every_address` exactly when both IPv4 extremes match), `fuzz_host_header` (both directions against `inet_pton`). Seeds in `tests/fuzz/corpus/{client_address,ip_net,host_header}` (the `client_address` seeds start with the selector byte). Both CI lists, docs (README, EVIDENCE, SECURITY_DESIGN section 7, EC-H03), lesson 63.
-  - Found in the first minute and fixed, unit tests red first: `parse_endpoint` accepted an embedded NUL (`"10.0.0.1\0junk"`); the Host check accepted a leading zero in the IPv4 part of an IPv6 literal (`[::ffff:096.0.2.1]`, RFC 3986 3.2.2), a 400 now (CHANGELOG *Changed*).
-  - Mutation: walking the list from the left made `fuzz_client_address` fail on its first corpus replay.
-  - Evidence: 600 s each in the dev image (clang 18, ASan+UBSan) after the review changes, clean: `host_header` 124 million runs, `ip_net` 399 million, `client_address` 15 million. Full dev suite (GCC 15, ASan+UBSan) 1744 of 1746, 2 skipped by design (allocation-failure tests), before the review changes; `server_client_ip_test` 14 of 14 after; gates clean; clang-tidy clean on `wsrv_net`, `wsrv_http`, `wsrv_server`. (A first 600 s run of `client_address` used the binary still built with the mutation; it was discarded and repeated on a fresh build. Lesson 63, Pitfalls.)
-  - A review agent found no unsound property and five weak spots, all handled: a Single list now gives no answer, malformed hops on the right must give none, a third probe form (`a.b.c.d:port`), `%XX` escapes in the Host check, the canonical prefix spelling in `fuzz_ip_net`; seeds at the 32/33-hop and 1024/1025-byte edges and a unit test for the byte edge (a `>=` mutation fails both). It also corrected the changelog (a `--config` file can carry a NUL) and the prepend claim (it holds for a client outside the trusted ranges).
-  - Also corrected: SECURITY_DESIGN T28 still said "DGRAM refused" (ADR-0045 revision: it falls back to the TCP peer).
+- **R2** merged into `develop` as #150 (`4755675`): fuzz targets for the client-address parsers; two bugs found and fixed (see CHANGELOG [Unreleased]).
+- **D3, the `Forwarded` header (RFC 7239)** (branch `feat/forwarded-header`, from `develop` at `4755675`): ADR-0029 amendment A1; `src/http/forwarded.*` (quote-aware element splitter, strict pair grammar); `ForwardedStyle::Forwarded` and the shared walk in `client_ip.cpp` (an element the walk reaches without a usable `for` gives no answer); `fuzz_client_address` extended (per-style hops, "that hop or nothing" for same-line appends, the RFC 7239 7.4 rewrite relation, seeds re-encoded); docs (OPERATIONS 1.2, wsrv.h, `wsrvd --help`, EC-N21, SECURITY_DESIGN 7, CHANGELOG, UPGRADING), lesson 64.
+  - Tests first: 8 of 10 syntax tests and 3 walk tests red against stubs. One real bug found by them: a line ending in `\` inside an open quote lost its last element.
+  - Mutations: a splitter that ignores quotes, and a walk that steps over unusable elements, each fail their unit test and `fuzz_client_address`.
+  - Evidence: `fuzz_client_address` 600 s clean on the final code (4.5 million runs; slower per input than R2 because each input now checks more relations); full dev suite (GCC 15, ASan+UBSan) 1763 of 1763, 2 skipped by design; gates clean; clang-tidy clean on `wsrv_http` and `wsrv_server` (it first asked for `forwarded.cpp` to be split into smaller functions, done without a change in behaviour, then re-tested and re-fuzzed).
 
 ## Next
 
-1. D3 (`Forwarded`, RFC 7239): one more entry in `kStyles` and `hop()` of `fuzz_client_address`.
-2. R3, R4, R5 (ROADMAP).
+1. R3, R4, R5 (ROADMAP).
+2. Release 1.3.0 once enough has landed (owner's call); then the Hashnode article.
 3. When PR #141 lands: its fuzz-long workflow needs the three new targets in its list.
 4. Small follow-up found by the R2 review: `wsrvd`'s `--config` reader (`read_config_file`, `apply_file_text`) accepts NUL and other control bytes anywhere in the file. Address values are now safe (`parse_endpoint` refuses NUL), but the file as a whole could be refused with a line number instead.
 

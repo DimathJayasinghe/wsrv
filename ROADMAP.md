@@ -49,6 +49,7 @@ Order: security, then hardening of what exists, then developer experience, then 
 - **Problem:** the standard header is documented as "not yet"; some proxies send only it.
 - **Approach:** a `client_ip_header = Forwarded` mode in `client_ip`, reading the `for=` parameter (RFC 7239 section 4) with the same rightmost-untrusted rule and the same caps. An IPv6 node is always a quoted, bracketed string (`for="[2001:db8::1]"`, `for="[2001:db8::1]:4711"`; section 6, because `:` and `[ ]` are not token characters), so quoted values must be parsed, not refused; obfuscated identifiers (`_hidden`, section 6.3) and `unknown` fail safe to the proxy address.
 - **Acceptance:** RFC 7239 section 4 examples in unit tests; fuzzed with R2. **Size:** S. **API:** additive value.
+- **Status:** done on `feat/forwarded-header` (2026-12-24), ADR-0029 amendment A1.
 
 ### D4. The JavaScript client on npm (owner decision)
 - **Problem:** users copy one file; the package (with TypeScript types) is ready but `"private": true`.

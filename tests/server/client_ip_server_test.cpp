@@ -152,6 +152,28 @@ TEST(ClientIpServer, TheApplicationIsToldTheClientNotTheProxy) {
         << "rightmost untrusted entry, proxy hops skipped";
 }
 
+// ADR-0029 amendment A1: `client_ip_header = Forwarded` reads RFC 7239, and the per-IP limits
+// count the clients it names, not the proxy (before, every connection counted as the proxy).
+TEST(ClientIpServer, TheForwardedHeaderNamesTheClient) {
+    PeerRecorder factory;
+    wsrv::ServerBuilder builder = behind_proxy(factory, 1);
+    builder.config().client_ip_header = "Forwarded";
+    RunningServer running{std::move(builder)};
+    TcpClient first{running.port()};
+    ASSERT_EQ(status_line(first.upgrade_head(
+                  "Forwarded: for=\"[2001:db8::7]:4711\";proto=https, for=127.0.0.2\r\n")),
+              "HTTP/1.1 101 Switching Protocols");
+    ASSERT_TRUE(eventually([&] { return !factory.peers().empty(); }));
+    EXPECT_EQ(factory.peers().front(), "[2001:db8::7]:0");
+
+    TcpClient second{running.port()};  // another client behind the same proxy has its own slot
+    EXPECT_EQ(status_line(second.upgrade_head("Forwarded: for=198.51.100.8\r\n")),
+              "HTTP/1.1 101 Switching Protocols");
+    TcpClient again{running.port()};  // the first client again: its one slot is taken
+    EXPECT_NE(status_line(again.upgrade_head("Forwarded: for=\"[2001:db8::7]\"\r\n")).find(" 429 "),
+              std::string::npos);
+}
+
 TEST(ClientIpServer, AHeaderFromAnUntrustedPeerIsIgnored) {
     PeerRecorder factory;
     RunningServer running{

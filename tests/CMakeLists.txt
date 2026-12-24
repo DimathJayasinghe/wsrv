@@ -229,6 +229,7 @@ wsrv_add_test(NAME http_bearer_test SOURCES http/bearer_test.cpp LINK wsrv::http
 wsrv_add_test(NAME http_host_test SOURCES http/host_test.cpp LINK wsrv::http)
 wsrv_add_test(NAME http_response_test SOURCES http/response_test.cpp LINK wsrv::http)
 wsrv_add_test(NAME http_proxy_header_test SOURCES http/proxy_header_test.cpp LINK wsrv::http)
+wsrv_add_test(NAME http_forwarded_test SOURCES http/forwarded_test.cpp LINK wsrv::http)
 wsrv_add_test(NAME crypto_base64_test SOURCES crypto/base64_test.cpp LINK wsrv::crypto)
 wsrv_add_test(NAME crypto_sha1_test SOURCES crypto/sha1_test.cpp LINK wsrv::crypto)
 wsrv_add_test(NAME protocol_extension_offer_test SOURCES protocol/extension_offer_test.cpp LINK wsrv::protocol)

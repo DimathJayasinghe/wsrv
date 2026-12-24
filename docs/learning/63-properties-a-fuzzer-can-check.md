@@ -33,7 +33,7 @@ The condition on the prepend row is real. When every hop is trusted, the leftmos
 **Proving it can fail.** With the walk changed to go left to right, the target failed on its first replay of the seed corpus (`within_caps(edited) ? answer == expected : !answer`). A property you have never seen fail is a property you do not know works.
 
 ## 2. Choosing the configuration from the input
-The answer depends on the trusted list and the header style as well as the header. The first byte of each input indexes fixed tables: five trusted lists (none, IPv4, both families, an IPv4 range written in its `::ffff:` form, two wide ranges), two styles, two probe addresses. The fuzzer mutates that byte like any other, so it explores all the combinations. The `Forwarded` header (ROADMAP D3) will be one more entry in the style table, not a new target.
+The answer depends on the trusted list and the header style as well as the header. The first byte of each input indexes fixed tables: five trusted lists (none, IPv4, both families, an IPv4 range written in its `::ffff:` form, two wide ranges), three styles (`X-Forwarded-For`, a one-address header, `Forwarded`), three probe addresses. The fuzzer mutates that byte like any other, so it explores all the combinations. The `Forwarded` header (ROADMAP D3, lesson 64) was added as one more entry in the style table, not a new target. Adding it changed what every seed's first byte means, so the seeds were re-encoded and their decoding printed before they were committed.
 
 The seed files therefore start with that byte. A seed of `10.0.0.1, 10.0.0.2` would be read as list `'1' % 5` and a header of `0.0.0.1, 10.0.0.2`.
 
