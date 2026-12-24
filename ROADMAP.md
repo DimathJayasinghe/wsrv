@@ -31,7 +31,7 @@ Order: security, then hardening of what exists, then developer experience, then 
 - A header-time per-IP refusal on a listener **without** TLS answers the prebuilt 429/503 with `Retry-After` (never cleartext on TLS). **Done** (2026-12-24, ADR-0021 A1).
 - Pre-existing: the accept-time 429/503 of ADR-0021 and ADR-0040 is written in clear text on TLS listeners too; settle "answer in clear only on a plain listener" in an ADR-0021 amendment. **Done** (#153, ADR-0021 A1).
 - `handshake_timeout` as a text key for `wsrvd` and embedders (today a fixed 5 s there). **Done** (2026-12-24): `handshake_timeout_ms`, C ABI 1.3.
-- The rest of audit P1.4: a weekly scheduled 10-minute fuzz run, and a fuzz target for the PHP `Frame::decode`.
+- The rest of audit P1.4: a weekly scheduled 10-minute fuzz run, and a fuzz target for the PHP `Frame::decode`. **Done (1.3.0).**
 
 ## 2. Compatibility and developer experience
 
