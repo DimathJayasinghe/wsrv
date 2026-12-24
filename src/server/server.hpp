@@ -28,6 +28,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace wsrv {
@@ -160,6 +161,7 @@ private:
     void on_accept(Fd client, const Endpoint& peer);
     void refuse_for_ip_limit(Fd client, Admission verdict);
     void refuse_for_buffer_budget(Fd client);
+    void answer_if_plain(const Fd& client, std::string_view answer);
     void refuse_untrusted_proxy_peer();
     void hand_off(std::size_t worker, Fd client, const Endpoint& peer, ConnectionId id);
     void begin_shutdown();
