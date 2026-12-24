@@ -74,6 +74,6 @@ One case goes the other way: if the header names an address that is itself a tru
 1. Why does `0.0.0.0/0` have prefix 96, not 0, inside the server, and what would a catch-all check that only tests `prefix == 0` miss?
 2. Write a version 1 header that the parser refuses only when its CRLF arrives. Why can't every invalid line be refused early?
 3. A balancer sends version 2 with a CRC32c TLV. What would it take to verify it, and what would it protect against that `trusted_proxy` does not?
-4. Change `handshake_timeout` to 1 s and run `ABalancerThatSendsNothingIsClosedAtTheHandshakeTimeout`. The specification suggests at least 3 s; what goes wrong below that on a lossy network?
+4. Change `handshake_timeout` to 1 s (in C++; for `wsrvd` and embedders it is the key `handshake_timeout_ms`) and run `ABalancerThatSendsNothingIsClosedAtTheHandshakeTimeout`. The specification suggests at least 3 s; what goes wrong below that on a lossy network?
 5. Move the per-IP check from the decorator's callback to `resolve_client()`. Which test still passes, and what attack does the change let back in?
 6. Read option 2 of ADR-0045 (`recv` with `MSG_PEEK`). Sketch it. What would it change in `ISyscalls` and in the test fakes?

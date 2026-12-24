@@ -99,6 +99,16 @@ TEST_F(CheckConfigTest, TheSettingsComeThroughEveryLayerLikeAStart) {
     EXPECT_NE(text.find("/run/wsrv/ipc.sock"), std::string::npos) << text;
 }
 
+TEST_F(CheckConfigTest, TheHandshakeTimeoutIsShownAndComesFromTheFlagOrTheEnvironment) {
+    const Startup by_flag = run({"--handshake-timeout-ms=12000"}, {"WSRVD_IPC_SOCKET=/run/x.sock"});
+    EXPECT_NE(describe(by_flag).find("handshake_timeout_ms 12000"), std::string::npos)
+        << describe(by_flag);
+    const Startup by_env =
+        run({}, {"WSRVD_IPC_SOCKET=/run/x.sock", "WSRVD_HANDSHAKE_TIMEOUT_MS=8000"});
+    EXPECT_NE(describe(by_env).find("handshake_timeout_ms 8000"), std::string::npos)
+        << describe(by_env);
+}
+
 TEST_F(CheckConfigTest, ASecretIsNeverPrintedOnlyWhetherItIsSet) {
     const std::string ipc = token_of(1);
     const std::string publish = token_of(2);

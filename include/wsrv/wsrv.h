@@ -36,7 +36,7 @@ extern "C" {
 
 /* (major << 16) | minor. Compare the major with the one you compiled against. From 1.0 the major
  * changes only with wsrv 2.0 and a minor only adds (ADR-0016 amendment A4). */
-#define WSRV_ABI_VERSION ((1u << 16) | 2u) /* 1.2: the keys proxy_protocol, proxy_protocol_from (ADR-0045), log_format, log_stream (ADR-0037 A1), first_connection_id (ADR-0044) */
+#define WSRV_ABI_VERSION ((1u << 16) | 3u) /* 1.3: the key handshake_timeout_ms (ROADMAP R5); 1.2: proxy_protocol, proxy_protocol_from (ADR-0045), log_format, log_stream (ADR-0037 A1), first_connection_id (ADR-0044) */
 WSRV_API uint32_t wsrv_abi_version(void);
 
 typedef enum wsrv_status {
@@ -135,6 +135,10 @@ WSRV_API void wsrv_config_free(wsrv_config *config); /* NULL is fine */
  *                        header; repeatable, at most 64, never 0.0.0.0/0 or ::/0; only with
  *                        proxy_protocol.
  *   handshake_decision_timeout_ms  how long the host has to answer, default 3000 (> 0)
+ *   handshake_timeout_ms (1.3) from accept to a complete upgrade request, default 5000 (> 0, at
+ *                        most 24 h): the PROXY header and the TLS handshake are inside it. Too
+ *                        long lets a slow client hold a connection (Slowloris); too short cuts off
+ *                        slow networks.
  *   max_pending_handshakes  most upgrades waiting at once, default 256 (> 0); more get 503
  *   max_pending_send_bytes  per loop, the most payload bytes of wsrv_send_* calls waiting for the
  *                        loop, default 67108864 (1 .. 1073741824); over it a send returns

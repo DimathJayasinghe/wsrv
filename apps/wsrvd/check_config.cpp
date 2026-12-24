@@ -144,7 +144,8 @@ void line(std::string& out, std::string_view label, const std::string& value) {
            std::to_string(server.max_connections_per_ip) + " (" +
            std::to_string(server.max_new_connections_per_ip_per_second) + " new/s), " +
            "max_message_size " + std::to_string(server.session.assembler.max_message_size) +
-           ", max_buffered_bytes " + std::to_string(server.max_buffered_bytes);
+           ", max_buffered_bytes " + std::to_string(server.max_buffered_bytes) +
+           ", handshake_timeout_ms " + std::to_string(server.handshake_timeout.count());
 }
 
 [[nodiscard]] std::string client_line(const ServerConfig& server) {

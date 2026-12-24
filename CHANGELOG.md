@@ -7,6 +7,7 @@ Known gaps are listed in [docs/RELEASE.md](docs/RELEASE.md). `0.1.0-rc.1` and `0
 ## [Unreleased]
 
 ### Added
+- `handshake_timeout_ms` (daemon flag `--handshake-timeout-ms`, `WSRVD_HANDSHAKE_TIMEOUT_MS`, the embedded key; ROADMAP R5): the time from accept to a complete upgrade request, PROXY header and TLS included, was fixed at 5 s outside C++. Default unchanged; `wsrvd --check-config` shows it. The C ABI minor becomes 1.3 (a new key).
 - **The `Forwarded` header (RFC 7239)** (ADR-0029 amendment A1, ROADMAP D3): `client_ip_header = Forwarded` finds the client from the `for=` of each element (`for=192.0.2.60`, `for="[2001:db8::17]:4711"`), with the rule `X-Forwarded-For` uses: the rightmost address that is not a trusted proxy. Elements are split at commas outside quoted-strings. A quote a client leaves open on its own line can at most make the answer the proxy's address; it cannot name another. An element the walk reaches that names no address (no `for`, `unknown`, an obfuscated name, broken grammar) gives the proxy's address, never a step past it.
 - Three fuzz targets for the text that decides who a client is (ROADMAP R2): `fuzz_client_address` (the `X-Forwarded-For` walk: for a client outside the trusted ranges, what it writes on the left never changes the answer), `fuzz_ip_net` (the `trusted_proxy` and `proxy_protocol_from` ranges) and `fuzz_host_header` (compared with the platform's `inet_pton`). 18 targets in all, each replayed and run in CI.
 
