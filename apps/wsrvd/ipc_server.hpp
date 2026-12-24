@@ -125,6 +125,12 @@ public:
         return application_flag_;
     }
 
+    /// Bytes encoded for the application and not yet written to its socket (ADR-0046). Same
+    /// threading and lifetime rules as application_flag().
+    [[nodiscard]] std::shared_ptr<const std::atomic<std::size_t>> output_bytes() const noexcept {
+        return output_bytes_;
+    }
+
     /// How many TCP connections may wait for their HELLO at once (ADR-0038 section 5). To keep the
     /// real application out an attacker must make more than this many connections inside the window
     /// between its connect and its HELLO being read. Public so that the tests can say "a full room".
@@ -215,6 +221,8 @@ private:
     std::optional<TimerHandle> grace_timer_;  ///< armed while stale connections await 1012
     std::optional<TimerHandle> close_retry_;  ///< armed while a loop has refused a stale close
     std::shared_ptr<std::atomic<bool>> application_flag_ = std::make_shared<std::atomic<bool>>(false);
+    std::shared_ptr<std::atomic<std::size_t>> output_bytes_ =
+        std::make_shared<std::atomic<std::size_t>>(0);
     std::unique_ptr<Peer> peer_;  ///< the application (on a Unix socket, also before its HELLO)
     /// TCP only: connections that have not said HELLO, oldest first, `waiting_count_` of them.
     /// Fixed slots: no allocation, and a flood cannot grow it.
@@ -225,5 +233,10 @@ private:
     /// the server does nothing.
     std::shared_ptr<char> epoch_ = std::make_shared<char>();
 };
+
+/// What only the daemon knows, for `/metrics`: the application link (ADR-0044) and how far behind
+/// the application is (ADR-0046). Prometheus text. May throw std::bad_alloc.
+[[nodiscard]] std::string
+worker_gauges_text(bool connected, std::size_t events_pending, std::size_t output_bytes);
 
 }  // namespace wsrv::wsrvd

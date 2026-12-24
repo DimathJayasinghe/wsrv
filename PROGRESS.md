@@ -2,10 +2,10 @@
 
 What is done, what is next, open questions and decisions, so a new session can continue. Read this, [ROADMAP.md](ROADMAP.md) and `git log` first.
 
-## State (2026-12-22)
+## State (2026-12-24)
 
-- **Base:** `develop` at `328e5ac` (PRs #139 and #140 merged there; `main` is behind it). PR #141 (`feat/audit-followups`, close-code metrics, DELIVERY.md, fuzz-long workflow) is open against `develop` and independent of the work below; expect small conflicts in `src/base/metrics.hpp`, `CHANGELOG.md` and `docs/OPERATIONS.md` when both land.
-- **Branches** (local only, not pushed): `feat/proxy-protocol` (R1), and `feat/check-config` (D1) stacked on it.
+- **Base:** `develop` (R2, R3, R4, R5, D3 and PR #141 merged), `main` at `e84c1d6` (1.2.0).
+- **Now:** releasing 1.3.0; the checklist and its evidence are docs/RELEASE.md section 10.
 
 ## Done
 
@@ -24,14 +24,36 @@ What is done, what is next, open questions and decisions, so a new session can c
 
 Tag `v1.2.0` on `main` at `ef6f7c1`, reached through `v1.2.0-rc.2` (`rc.1` was stopped by the release's image scan; fixed in #146). Contents: #139, #140, #142, #143, #144, #146. Record and evidence: docs/RELEASE.md section 9. PR #141 is not in it.
 
+## In progress (after 1.2.0)
+
+- **R2** merged into `develop` as #150 (`4755675`): fuzz targets for the client-address parsers; two bugs found and fixed (see CHANGELOG [Unreleased]).
+- **D3, the `Forwarded` header (RFC 7239)**, merged as #151 (`fff915b`): ADR-0029 amendment A1; `src/http/forwarded.*` (quote-aware element splitter, strict pair grammar); `ForwardedStyle::Forwarded` and the shared walk in `client_ip.cpp` (an element the walk reaches without a usable `for` gives no answer); `fuzz_client_address` extended (per-style hops, "that hop or nothing" for same-line appends, the RFC 7239 7.4 rewrite relation, seeds re-encoded); docs (OPERATIONS 1.2, wsrv.h, `wsrvd --help`, EC-N21, SECURITY_DESIGN 7, CHANGELOG, UPGRADING), lesson 64.
+  - Tests first: 8 of 10 syntax tests and 3 walk tests red against stubs. One real bug found by them: a line ending in `\` inside an open quote lost its last element.
+  - Mutations: a splitter that ignores quotes, and a walk that steps over unusable elements, each fail their unit test and `fuzz_client_address`.
+  - Evidence: `fuzz_client_address` 600 s clean on the final code (4.5 million runs; slower per input than R2 because each input now checks more relations); full dev suite (GCC 15, ASan+UBSan) 1763 of 1763, 2 skipped by design; gates clean; clang-tidy clean on `wsrv_http` and `wsrv_server` (it first asked for `forwarded.cpp` to be split into smaller functions, done without a change in behaviour, then re-tested and re-fuzzed).
+
+- **R5, `handshake_timeout_ms`**, merged as #152 (`5f35b9d`): the embedded key (so also `--handshake-timeout-ms` and `WSRVD_HANDSHAKE_TIMEOUT_MS`), shown by `--check-config`; C ABI 1.3; tests first (config key, check-config by flag and by environment). Evidence: full dev suite 1765 of 1765; gates clean; clang-tidy clean on `wsrv_capi` and `wsrv_wsrvd` (the key sits in the second key table, like the 1.2 keys, to keep `set` under the size limit).
+- **R5, no cleartext refusal on a TLS port**, merged as #153 (`811c824`): ADR-0021 amendment A1; `Server::answer_if_plain` sends the prebuilt 429/503 only when there is no transport wrapper. Test first (`TlsServer.AnAddressOverItsLimitIsClosedWithoutACleartextAnswer`, red: it received `HTTP/1.1 429 ...` on the TLS port). New row EC-T08. Evidence: full dev suite 1762 of 1764, the two failures passing 3 of 3 alone (see the flake note below); gates and clang-tidy on `wsrv_server` clean.
+  - **Flake seen once:** `ProxyProtocolServer.AHeaderSplitAcrossSegmentsIsWaitedFor` got no `101` within 5 s during that full-suite run (the machine was loaded: another test took 12 s). It passed 3 of 3 alone and 480 of 480 in a stress run (8 processes, 60 repeats each). Tracing `ProxyHeaderTransport` for three segments found no bug. The cause is not known; watch for it in CI.
+
+- **R5, the answer at the PROXY header** (merged as #154, `792794f`): a client the header names that is over its per-IP limit gets the prebuilt 429/503 on a plain listener (`refusal_answer()` in `ip_limits.hpp`, shared with the accept path), the close alone behind TLS. `ThePerIpLimitCountsTheClientTheHeaderNamesNotTheBalancer` now expects the 429 (red first); `TlsServerProxyProtocol.AClientOverItsLimitIsClosedWithoutACleartextAnswer` guards the TLS side. Evidence: full dev suite 1767 of 1767; gates and clang-tidy on `wsrv_server` clean.
+
+- **R3, histograms and worker gauges**, merged as #155 (`40025de`): ADR-0046; the bucket bounds are the maintainer assistant's proposal, asked for by the owner. Mutation: `>` to `>=` in `bucket_of` fails the boundary test. Lesson 65.
+- **R4, the IPC conformance suite**, merged as #156 (`39c215a`): ADR-0047; `tests/conformance/` with a fake daemon (12 scenarios) and the real `wsrvd` (6). The PHP client and the reference application pass both; a deliberately broken client fails. Lesson 66.
+- **R5, the last item**, merged as #157 (`891faf4`): `fuzz-long` runs weekly on `develop` once the file is on `main`; `bindings/php/tests/fuzz_decoder.php` (9.9 million inputs in 60 s without a finding; a decoder with a broken size check fails at input 421).
+
 ## Next
 
-1. R2 (fuzz targets for `client_address`, `is_valid_host_header`, `parse_ip_net`), then D3 (`Forwarded`), which shares the parser.
+1. Finish the 1.3.0 release (docs/RELEASE.md section 10), then update the site in `../wsrv_website` (after every release).
+2. Draft the Hashnode article; publishing it is the owner's call.
+3. Small follow-up found by the R2 review: `wsrvd`'s `--config` reader (`read_config_file`, `apply_file_text`) accepts NUL and other control bytes anywhere in the file. Address values are now safe (`parse_endpoint` refuses NUL), but the file as a whole could be refused with a line number instead.
+4. Small follow-up found during the 1.3.0 release: `wsrvd --help` does not list 17 settings (TLS, the broker limits, the handshake hook, `handshake_timeout_ms`, ...) and does not say so; list them or point to OPERATIONS 1.
 
 ## Open questions for the owner
 
 - Publish the JavaScript client on npm (ROADMAP D4)?
-- PR #141 (close-code metrics, DELIVERY.md, fuzz-long workflow): left out of 1.2.0 by default; merge it for the next release?
+- "Next major release": read as the next release (1.3, additive roadmap items) until the owner says a 2.0 with breaking changes is wanted.
+- After the next major release is published: a Hashnode article about the project (owner, 2026-12-24). Draft it then; publishing it is the owner's call.
 
 ## Decisions made (by the maintainer assistant, open to the owner)
 
@@ -42,7 +64,7 @@ Tag `v1.2.0` on `main` at `ef6f7c1`, reached through `v1.2.0-rc.2` (`rc.1` was s
 
 ## Notes for the next session
 
-- Native build works without Docker: `cmake --preset dev && cmake --build --preset dev -j12 && ctest --preset dev -j4`. With `-j8` on a loaded machine, gtest discovery can hit its 5 s timeout (a CMake error naming a test binary); rerun with `-j4`. `js_interop` flaked once under `-j8` and passed 3 of 3 alone (pre-existing).
+- Native build works without Docker: `cmake --preset dev && cmake --build --preset dev -j12 && ctest --preset dev -j4`. With `-j8` on a loaded machine, gtest discovery could hit its 5 s timeout (a CMake error naming a test binary, no test run); the limit is 60 s since 1.3.0. An idle 20-core machine runs the suite in about 40 s with `-j10`. `js_interop` flaked once under `-j8` and passed 3 of 3 alone (pre-existing).
 - clang-format and clang-tidy are not installed on the host: format with clang-format 18 (CI's version; `pip install clang-format==18.1.8` in a scratch venv works), and run tidy in the dev image: `docker run --rm --user "$(id -u):$(id -g)" -v "$PWD:$PWD" -w "$PWD" wsrv-dev:latest bash -c 'cmake --preset tidy && cmake --build --preset tidy --target <libs>'`.
 - `tools/format.sh` covers `src include tests examples` only; do not run clang-format on `apps/` (it uses longer lines).
 - Docker Desktop cannot mount `/tmp`; keep scratch output under `build/` (ignored). Its DNS can fail for GitHub release assets: pass `-DFETCHCONTENT_SOURCE_DIR_GOOGLETEST=$PWD/build/dev/_deps/googletest-src` to `cmake --preset fuzz` inside the container.

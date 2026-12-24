@@ -50,7 +50,7 @@ On a PROXY listener a TCP peer outside `proxy_protocol_from` is closed at accept
 - TLVs: walked for TCP4/TCP6 (each must fit inside `len`), **not used in this version**; LOCAL, UNSPEC, AF_UNIX and DGRAM discard the block. A CRC32c TLV is **not verified in this version**; a later version may verify it and close a connection whose checksum is wrong (spec 2.2.3).
 
 ### 4. Reading it (`server/ProxyHeaderTransport`)
-- Within `handshake_timeout` (default 5 s; one pre-open deadline armed at accept that also covers TLS and the HTTP head; a `ServerConfig` field, not a `wsrvd` key today).
+- Within `handshake_timeout` (default 5 s; one pre-open deadline armed at accept that also covers TLS and the HTTP head; a `ServerConfig` field, not a `wsrvd` key today; since ROADMAP R5 also the key `handshake_timeout_ms`).
 - A split header is tolerated until that deadline or end of stream, then refused; its bytes are kept in at most 536 bytes, allocated then and freed once judged.
 - Bytes behind the header (the ClientHello or the `GET`) are returned in the same `read()` call: edge-triggered epoll does not report them again.
 - Nothing passes upward before the header is complete and valid (spec: "MUST NOT start processing the connection before…").
@@ -61,7 +61,7 @@ On a PROXY listener a TCP peer outside `proxy_protocol_from` is closed at accept
 - LOCAL, `UNKNOWN`, UNSPEC, AF_UNIX, DGRAM: the balancer is the client and `X-Forwarded-For` is **never** read (a TCP balancer neither writes nor strips it, so it would be the client's own claim). Such a connection takes a per-IP slot under the balancer's address only if it completes an upgrade; a balancer's TCP health check takes none.
 
 ### 6. When the per-IP limits are applied
-A source outside `trusted_proxy` is admitted through the per-IP table **as soon as the header is parsed**, before any byte reaches TLS or the HTTP parser, so one client behind the balancer cannot make the server do TLS handshakes faster than its rate. A refusal closes the connection; no answer is guaranteed in this version (counted in the existing `rejected_ip_*` results). A CDN-named client and the balancer itself are admitted after the upgrade request, as in ADR-0029.
+A source outside `trusted_proxy` is admitted through the per-IP table **as soon as the header is parsed**, before any byte reaches TLS or the HTTP parser, so one client behind the balancer cannot make the server do TLS handshakes faster than its rate. A refusal closes the connection (counted in the existing `rejected_ip_*` results); since ADR-0021 amendment A1 a plain listener first sends the prebuilt 429 or 503, a TLS listener nothing. A CDN-named client and the balancer itself are admitted after the upgrade request, as in ADR-0029.
 
 ### 7. Not in this decision (each additive later)
 An HTTP 429 with `Retry-After` for a header-time refusal on a listener without TLS (never cleartext on a TLS listener); exposing the destination address or a bounded allow-list of identity TLVs (AWS `0xEA` VPC endpoint id, Azure link id) to the application through new handshake-hook and IPC fields; CRC32c verification; PROXY on the admin, publish or IPC listeners; the `Forwarded` header (RFC 7239). The SSL and AUTHORITY TLVs are the balancer's claims and must never become an authentication signal without their own ADR.

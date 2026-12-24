@@ -243,8 +243,11 @@ TEST(ProxyProtocolServer, ThePerIpLimitCountsTheClientTheHeaderNamesNotTheBalanc
 
     TcpClient alice_again{running.port()};
     ASSERT_TRUE(alice_again.send(std::string{kAlice} + TcpClient::upgrade_request()));
-    // Refused when the header is read, before TLS or HTTP: there is nothing to answer in yet.
-    EXPECT_TRUE(closed_without_an_answer(alice_again));
+    // Refused when the header is read, before the HTTP parser. On a plain listener the client gets
+    // the prebuilt 429 of an accept-time refusal (ADR-0021 amendment A1); behind TLS only the
+    // close.
+    EXPECT_EQ(alice_again.read_http_head().rfind("HTTP/1.1 429 ", 0), 0U);
+    EXPECT_TRUE(alice_again.wait_for_eof());
     EXPECT_TRUE(eventually(
         [&] { return running.server().metrics().value(Metric::RejectedIpConnections) == 1; }));
 }

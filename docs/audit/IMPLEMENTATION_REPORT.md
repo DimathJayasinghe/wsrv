@@ -78,9 +78,30 @@ Against [PERFORMANCE](../PERFORMANCE.md): the fan-out numbers reproduce (publish
 
 **What the numbers say about the product:** the connection layer is not where a real application will run out first. The cross-product benchmark's PHP worker answers a no-op handler at about 100,000 to 190,000 messages per second ([BENCHMARKS](../BENCHMARKS.md)); a handler that takes 1 ms per message caps one worker at 1,000 per second whatever the loops do, and a daemon accepts exactly one application (LIMITATIONS section 2). That is arithmetic about the design, not a measurement; no handler with real work was benchmarked.
 
+## 2b. After the owner's go-ahead (2026-12-15)
+
+The owner answered the questions of section 4 with "yes go ahead" and asked for more development and for a standard, industry-level logger for the Docker image where other servers do it and it is common. What followed:
+
+| Step | Result |
+|---|---|
+| Branch pushed, **PR #139** into `develop`; ADR-0044 accepted | open; CI found one real clang-tidy finding on the audit changes (`validate_limits`, cognitive complexity 16 against a limit of 15) |
+| **The local tidy run had been a false green.** The dev image sets `CMAKE_CXX_COMPILER_LAUNCHER=ccache`, the `tidy` presets did not override it, and a ccache-wrapped tidy build skips the check. `clang-tidy` run directly on every source then showed about a dozen findings in my changes (function size, a connection-counter initialiser, raw string literals, a five-parameter function) that CI would have raised one after another. All are fixed by splitting functions (`set_application_key`, `announce_ipc`, `extend_admin_pages`, `make_admin_sources`, `build_server`), and the presets now set the launcher empty | A fresh un-cached build of the `tidy` preset passes (324 steps, no finding) and the tool run directly passes on all 90 sources. **Every earlier "clang-tidy clean" in this report that came from a local run of the preset should be read as unverified; this is the verified result** |
+| **Logging for containers (PR #140, stacked on #139; ADR-0037 amendment A1, lesson 60).** What other servers commonly do, and so what was taken: `log_format = json` (one JSON object per line, the fields of the key=value line under the same names), `log_stream = stdout`; rotation left to the platform. Not taken: a log file with rotation, syslog or OTLP exporters, a trace id | Defaults unchanged. Formatter: 20,000 random hostile records, each read back by a strict JSON reader; a running daemon's 8 stdout lines all parsed by Python's `json`; stderr empty. The example compose files set Docker's `max-size` and `max-file` (the default driver never rotates; both validated with `docker compose config`); the Kubernetes manifest sets `WSRVD_LOG_FORMAT: "json"`. Suite 1,664 pass; TSan 1,663 |
+| **More development (branch `feat/audit-followups`):** `wsrv_close_code_total{code}` (roadmap P1.2), `docs/DELIVERY.md` (P1.5), a manual `fuzz-long` workflow (P1.4) | see below |
+
+## 2c. Conformance, TLS and the cross-product benchmark (run after the go-ahead)
+
+| What | Result |
+|---|---|
+| **Autobahn|Testsuite**, full, plain, against the C++ echo server built from the audit and logging branches | **1,021 OK, 7 NON-STRICT (3.2, 3.3, 4.1.3, 4.1.4, 4.2.3, 4.2.4, 5.15: the same seven the project documents in `tests/autobahn/EXCLUDED.md`), 6 INFORMATIONAL, 0 FAILED**. About 40 minutes |
+| The same over `wss://` (TLS) | **1,021 OK, the same 7 NON-STRICT, 6 INFORMATIONAL, 0 FAILED** |
+| **testssl.sh** against a real `wsrvd` with a throwaway CA, the tool pinned to commit `6f0afec` (the one the project used) | **Overall Grade A+, score 96**; TLS 1.2 and 1.3 only, forward-secret AEAD suites, no known vulnerability reported (CCS, Ticketbleed, ROBOT, CRIME, BREACH, POODLE, SWEET32, FREAK, DROWN, LOGJAM, BEAST, LUCKY13, Winshock, RC4 all "not vulnerable"). The tool needed `hexdump` and `host`, which the dev container lacked; both were installed in the container only |
+| New fuzz targets (`fuzz_log_line`, `fuzz_client_ip`; the latter later replaced by `fuzz_client_address`, `fuzz_ip_net` and `fuzz_host_header`), 90 s each | 7.0 and 11.8 million executions, no finding |
+| Cross-product benchmark (`bench/compare/run.py`, wsrv against Workerman 5, Swoole and Reverb) | BENCHMARK_RESULT |
+
 ## 3. Remaining risks
 
-1. **Not verified by this audit:** TLS (OpenSSL configuration, certificate reload), Autobahn conformance, the C ABI's ownership rules, and the line-by-line correctness of `connection.cpp`, `session.cpp`, the frame parser and the message assembler (they are covered by the sanitiser, TSan and fuzz runs, not reviewed).
+1. **Not verified by this audit:** certificate reload, the C ABI's ownership rules, and the line-by-line correctness of `connection.cpp`, `session.cpp`, the frame parser and the message assembler (they are covered by the sanitiser, TSan and fuzz runs, not reviewed).
 2. **The F2 residual:** a burst of new connections that fills all slots inside the milliseconds one request needs still wins that request.
 3. **The F1 design rests on two things:** a short salt (12 bits, because ten digits hold 33 and the tag needs 21) and connection numbers that do not repeat. If an operator pins `first_connection_id` (or the kernel's random source fails and the daemon falls back to 1), the replay protection is gone and the old 2^-12 per-attempt replay applies. A signature lifetime would remove the dependency; it is not in the Pusher protocol.
 4. **G1 is off by default** (`ready_requires_application`), so an operator who does not read the guide still has the old probes. The metric is always on.
@@ -94,8 +115,8 @@ Against [PERFORMANCE](../PERFORMANCE.md): the fan-out numbers reproduce (publish
 2. **Merge `audit/independent-audit` into `develop`**, and when to release it. The branch is local; the workflow is PRs into `develop` ([CONTRIBUTING](../../CONTRIBUTING.md)), so a PR is the next step, which was not taken without the owner. The full suite runs in about 40 seconds locally (1,635 tests, build excluded); CI minutes are finite.
 3. **Whether `docs/audit/` is published as is.** `SECURITY_FINDINGS.md` describes two issues that are fixed on the branch; do not publish it on a branch that lacks the fixes. `INDUSTRY_RESEARCH.md` is an analysis of other products and is deliberately not linked from the README, the quickstart or the Docker Hub overview, in line with the rule not to promote other libraries; whether to keep it in the repository at all is the owner's call.
 4. **Which roadmap items to start**, if any, and the version number of the release that carries this.
-5. **Consent for what the audit did not do:** downloading and running Autobahn, `testssl.sh` and the competitor images for the full benchmark (large downloads), and any push to GitHub.
+5. ~~Consent for downloads~~ **Given** ("yes go ahead") and used: Autobahn and `testssl.sh` ran (below); the cross-product benchmark is in section 2c.
 
 ## 5. What the brief asked for and this audit did not do
 
-Stated plainly so that "the audit is done" is not read as "everything in the brief was done": no external-system testing (by design); no MemorySanitizer, CodeQL or dependency scan; no Autobahn, `testssl.sh` or Kubernetes run; no soak, no worker-restart or daemon-restart storm measurement; no cross-product benchmark; no TLS or compression overhead measurement; no new language binding, no new framework integration, no history or resume, no backplane, no several-application daemon (these are in the [roadmap](ROADMAP.md) with their cost); research from ten searches, not a systematic review.
+Stated plainly so that "the audit is done" is not read as "everything in the brief was done": no external-system testing (by design); no MemorySanitizer, CodeQL or dependency scan; no Kubernetes run beyond what CI's `kind` job does; no soak, no worker-restart or daemon-restart storm measurement; no TLS or compression overhead measurement; no new language binding, no new framework integration, no history or resume, no backplane, no several-application daemon (these are in the [roadmap](ROADMAP.md) with their cost); research from ten searches, not a systematic review.

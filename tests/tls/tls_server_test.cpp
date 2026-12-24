@@ -215,6 +215,25 @@ TEST(TlsServer, APlainHttpRequestOnTheTlsPortIsClosed) {  // EC-T02
     EXPECT_TRUE(honest.upgrade());
 }
 
+// ADR-0021 amendment A1: an address over its limit is refused at accept. On a plain port that is a
+// prebuilt 429; on a TLS port the client expects a TLS record, so it gets no bytes at all, only the
+// close (a cleartext "HTTP/1.1 429" there reads as a garbled record, "wrong version number").
+TEST(TlsServer, AnAddressOverItsLimitIsClosedWithoutACleartextAnswer) {
+    Tls tls;
+    EchoFactory factory;
+    wsrv::ServerBuilder builder = builder_for(factory, tls.wrapper.get());
+    builder.config().max_connections_per_ip = 1;
+    builder.config().max_new_connections_per_ip_per_second = 0;
+    RunningServer running{std::move(builder)};
+    TlsClient first{running.port()};
+    ASSERT_TRUE(first.upgrade());  // holds the one slot of 127.0.0.1
+    TcpClient second{running.port()};
+    ASSERT_TRUE(second.valid());
+    EXPECT_EQ(second.read_all(), "") << "no cleartext answer on a TLS port";
+    EXPECT_TRUE(second.wait_for_eof());
+    EXPECT_TRUE(echoes(first, 10)) << "the client inside its limit is not disturbed";
+}
+
 TEST(TlsServer, ATlsClientOnAPlainPortIsClosed) {  // EC-T02, EC-H22
     EchoFactory factory;
     RunningServer running{builder_for(factory, nullptr)};
@@ -353,6 +372,26 @@ TEST(TlsServerProxyProtocol, AVersionTwoHeaderBeforeTheClientHelloIsReadBelowTls
     ASSERT_TRUE(client.tls_connected());
     ASSERT_TRUE(client.upgrade());
     EXPECT_TRUE(echoes(client, 1000));
+}
+
+// ADR-0021 amendment A1: a client the header names that is over its per-IP limit is refused at the
+// header. Behind TLS that is the close alone: no cleartext 429 where a TLS record is expected.
+TEST(TlsServerProxyProtocol, AClientOverItsLimitIsClosedWithoutACleartextAnswer) {
+    EchoFactory factory;
+    Tls tls;
+    wsrv::ServerBuilder builder = behind_balancer(factory, *tls.wrapper);
+    builder.config().max_connections_per_ip = 1;
+    builder.config().max_new_connections_per_ip_per_second = 0;
+    RunningServer running{std::move(builder)};
+    constexpr std::string_view kHeader = "PROXY TCP4 203.0.113.9 192.0.2.1 5000 443\r\n";
+    wsrv::test::TlsClientOptions options;
+    options.prelude = std::string{kHeader};
+    TlsClient first{running.port(), options};
+    ASSERT_TRUE(first.upgrade());  // 203.0.113.9 holds its one slot
+    TcpClient again{running.port()};
+    ASSERT_TRUE(again.send(kHeader));
+    EXPECT_EQ(again.read_all(), "") << "no cleartext answer on a TLS port";
+    EXPECT_TRUE(again.wait_for_eof());
 }
 
 TEST(TlsServerProxyProtocol, AClientHelloWithoutAHeaderIsRefused) {

@@ -52,6 +52,8 @@ The per-IP limits are checked when the header is parsed, inside the decorator's 
 
 One case goes the other way: if the header names an address that is itself a trusted proxy (a CDN in front of the balancer), the server reads that proxy's `X-Forwarded-For` after the request, exactly as ADR-0029 does for a direct connection from it.
 
+
+The refusal answers in the protocol on the wire. On a plain port that is the same prebuilt `429` as at accept, written on the socket before anything else was. On a TLS port, where the client expects a TLS record, it is the close alone (ADR-0021 amendment A1).
 ## Tests worth reading
 - `tests/http/proxy_header_test.cpp`: the grammar, one rule per case. *Every prefix of a valid header needs more* is the property the transport depends on.
 - `tests/server/proxy_header_transport_test.cpp`: a fake transport shows the split header, the bytes behind the header, a refusal that stays final.
@@ -74,6 +76,6 @@ One case goes the other way: if the header names an address that is itself a tru
 1. Why does `0.0.0.0/0` have prefix 96, not 0, inside the server, and what would a catch-all check that only tests `prefix == 0` miss?
 2. Write a version 1 header that the parser refuses only when its CRLF arrives. Why can't every invalid line be refused early?
 3. A balancer sends version 2 with a CRC32c TLV. What would it take to verify it, and what would it protect against that `trusted_proxy` does not?
-4. Change `handshake_timeout` to 1 s and run `ABalancerThatSendsNothingIsClosedAtTheHandshakeTimeout`. The specification suggests at least 3 s; what goes wrong below that on a lossy network?
+4. Change `handshake_timeout` to 1 s (in C++; for `wsrvd` and embedders it is the key `handshake_timeout_ms`) and run `ABalancerThatSendsNothingIsClosedAtTheHandshakeTimeout`. The specification suggests at least 3 s; what goes wrong below that on a lossy network?
 5. Move the per-IP check from the decorator's callback to `resolve_client()`. Which test still passes, and what attack does the change let back in?
 6. Read option 2 of ADR-0045 (`recv` with `MSG_PEEK`). Sketch it. What would it change in `ISyscalls` and in the test fakes?

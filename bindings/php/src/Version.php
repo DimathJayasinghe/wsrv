@@ -11,5 +11,5 @@ namespace Wsrv;
  */
 final class Version
 {
-    public const PACKAGE = '1.2.0';
+    public const PACKAGE = '1.3.0';
 }

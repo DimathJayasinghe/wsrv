@@ -67,5 +67,9 @@ We teach as we build. Each lesson answers three questions: **What** are we build
 | 60 | [A log line a machine can read, and a peer cannot write](60-a-log-line-a-machine-can-read-and-a-peer-cannot-write.md) | next | written |
 | 61 | [The address in front of the handshake](61-the-address-in-front-of-the-handshake.md) | next | written |
 | 62 | [Checking a configuration without starting it](62-checking-a-configuration-without-starting-it.md) | next | written |
+| 63 | [Properties a fuzzer can check](63-properties-a-fuzzer-can-check.md) | next | written |
+| 64 | [A header the client helped write](64-a-header-the-client-helped-write.md) | next | written |
+| 65 | [Histograms: what the slow one percent saw](65-histograms-what-the-slow-one-percent-saw.md) | next | written |
+| 66 | [A test that plays the other side](66-a-test-that-plays-the-other-side.md) | next | written |
 
 Lesson template: *Goal → Background (the problem) → Design (why this way) → Walkthrough (code, small steps) → Tests (what proves it works) → Pitfalls → Exercises.*

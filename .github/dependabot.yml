@@ -1,0 +1,34 @@
+# Automated update pull requests for what the repository pins (audit roadmap, "upgrades").
+#
+# Everything the CI runs is pinned by commit SHA (actions) or by tag (base images), which is right for
+# supply-chain safety and wrong for staying current: nothing moves unless somebody remembers. Dependabot
+# keeps the pins moving by opening a pull request, and it keeps the `# vX.Y.Z` comment next to a SHA
+# in step. Monthly and grouped, because every pull request runs the whole CI and CI minutes are finite.
+# The C++ code has no third-party dependency to update (ADR-0005); the PHP package and the JavaScript
+# client have none either (composer.json requires only php; package.json has no dependencies).
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    # Feature work lands on develop; main only receives releases.
+    target-branch: develop
+    schedule:
+      interval: monthly
+    groups:
+      actions:
+        patterns: ["*"]
+    commit-message:
+      prefix: "ci"
+    open-pull-requests-limit: 2
+
+  - package-ecosystem: docker
+    directories:
+      - /docker
+      - /examples/docker/worker
+    # Feature work lands on develop; main only receives releases.
+    target-branch: develop
+    schedule:
+      interval: monthly
+    commit-message:
+      prefix: "build"
+    open-pull-requests-limit: 2

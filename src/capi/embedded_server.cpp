@@ -542,4 +542,8 @@ void EmbeddedServer::set_handshake_intake(bool open) {
     }
 }
 
+std::size_t EmbeddedServer::pending_events() const {
+    return bridge_ ? bridge_->events().pending() : 0;
+}
+
 }  // namespace wsrv

@@ -86,6 +86,10 @@ public:
     /// @return Error{InvalidArgument} once started.
     [[nodiscard]] Result<void> set_admin_extension(AdminExtension extension);
     /// The admin listener's bound port (ADR-0023); 0 when it is off or before a successful start.
+    /// Events waiting for the host to poll them (wsrv_ipc_events_pending, ADR-0046). Any thread; a
+    /// snapshot. 0 before start().
+    [[nodiscard]] std::size_t pending_events() const;
+
     [[nodiscard]] std::uint16_t admin_port() const noexcept {
         return admin_port_.load();
     }

@@ -2,6 +2,24 @@
 
 What to do when you move from one release to the next. The full list of changes is in [CHANGELOG.md](../CHANGELOG.md); this page is only what can break or needs a decision.
 
+## From 1.2.0 to 1.3.0
+
+Nothing to change for most installations. No protocol field, C function or PHP method was removed or changed: the IPC protocol is still 0.3 and the C ABI goes from 1.2 to 1.3 (one new configuration key). Four behaviours change:
+
+- **`client_ip_header = Forwarded`** was accepted before but never worked: every client behind the proxy counted as the proxy. It now reads RFC 7239, so each client gets its own per-IP slot after its upgrade request. If you had raised `max_connections_per_ip` to make up for the shared budget, you can lower it again. If your proxy writes `X-Forwarded-For`, nothing changes.
+- **A Host header such as `[::ffff:096.0.2.1]`**, an IPv6 literal whose IPv4 part has a leading zero, now gets 400 (RFC 3986). No real client sends one.
+- **Behind a PROXY protocol balancer**, a client over its per-IP limit gets the 429 (or 503) on a plain port, where the connection was closed without an answer before.
+- **On a TLS port**, a connection refused at accept is closed without a cleartext HTTP answer, which no TLS client could read.
+
+New, and off or harmless until you use it:
+
+| Setting or output | What it does | Read |
+|---|---|---|
+| `handshake_timeout_ms` | How long a client may take to finish its handshake | OPERATIONS 1.2 |
+| `/metrics`: three histograms, the close codes, two worker-queue gauges | Slow handshakes, blocked loops, slow clients, and how far behind the PHP worker is. About 60 more series per daemon; experimental names (ADR-0046) | OPERATIONS 3 |
+
+Rolling back: nothing is stored, so the previous release can be put back as it was. A 1.2.0 daemon refuses a configuration that sets `handshake_timeout_ms`; remove the key first.
+
 ## From 1.1.1 to 1.2.0
 
 No setting is required and no protocol field, C function or PHP method was removed or changed: the IPC protocol is still 0.3 and the C ABI goes from 1.1 to 1.2 (new configuration keys only). Upgrade the daemon first, then the PHP package. Four things to know from the independent audit (ADR-0044), then what is new and off by default:

@@ -466,6 +466,19 @@ TEST(EmbeddedConfig, TheHandshakeHookIsOffByDefaultAndItsKeysAreChecked) {  // A
     EXPECT_EQ(config.server().handshake_decision_timeout, 1500ms) << "a refusal changes nothing";
 }
 
+// ROADMAP R5: the time from accept to a complete request head (the PROXY header and TLS included)
+// was fixed at 5 s for embedders and wsrvd; ServerConfig already bounds it to (0, 24 h].
+TEST(EmbeddedConfig, TheHandshakeTimeoutIsAKey) {
+    EmbeddedConfig config;
+    EXPECT_EQ(config.server().handshake_timeout, 5000ms) << "the default is unchanged";
+    ASSERT_TRUE(config.set("handshake_timeout_ms", "12000").has_value());
+    EXPECT_EQ(config.server().handshake_timeout, 12000ms);
+    for (const char* bad : {"0", "-1", "x", "", "5s"}) {
+        EXPECT_FALSE(config.set("handshake_timeout_ms", bad).has_value()) << bad;
+    }
+    EXPECT_EQ(config.server().handshake_timeout, 12000ms) << "a refusal changes nothing";
+}
+
 TEST(EmbeddedConfig, ThePendingSendBudgetKeyIsCheckedAndANoOpOnRefusal) {  // ADR-0032
     EmbeddedConfig config;
     EXPECT_EQ(config.server().max_pending_send_bytes, std::size_t{64} << 20);

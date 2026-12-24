@@ -68,6 +68,48 @@ int status_of(std::string_view response) noexcept {
     return Metric::CloseOther;  // an application code (3000-4999) or anything else
 }
 
+/// The same close, by its exact code (`wsrv_close_total` has the class): one series per RFC 6455
+/// code, one for the application range 3000-4999, one for anything else. The set is closed, so a
+/// peer's choice of code cannot create a series.
+[[nodiscard]] Metric close_code_metric(CloseCode code) noexcept {
+    const auto value = static_cast<std::uint16_t>(code);
+    switch (value) {
+    case 1000:
+        return Metric::CloseCode1000;
+    case 1001:
+        return Metric::CloseCode1001;
+    case 1002:
+        return Metric::CloseCode1002;
+    case 1003:
+        return Metric::CloseCode1003;
+    case 1005:
+        return Metric::CloseCode1005;
+    case 1006:
+        return Metric::CloseCode1006;
+    case 1007:
+        return Metric::CloseCode1007;
+    case 1008:
+        return Metric::CloseCode1008;
+    case 1009:
+        return Metric::CloseCode1009;
+    case 1010:
+        return Metric::CloseCode1010;
+    case 1011:
+        return Metric::CloseCode1011;
+    case 1012:
+        return Metric::CloseCode1012;
+    case 1013:
+        return Metric::CloseCode1013;
+    case 1014:
+        return Metric::CloseCode1014;
+    case 1015:
+        return Metric::CloseCode1015;
+    default:
+        break;
+    }
+    return value >= 3000 && value <= 4999 ? Metric::CloseCodeApplication : Metric::CloseCodeOther;
+}
+
 /// The configuration of ONE connection's session: the server-wide one, with permessage-deflate on
 /// only if this handshake agreed to it (ADR-0020), and with the parameters it agreed to. Without an
 /// agreement the extension is switched off, which keeps RSV1 illegal (RFC 6455 section 5.2): a
@@ -125,6 +167,7 @@ Result<void> Connection::start() {
     }
     watch_ = *watch;
     watching_ = true;
+    accepted_at_ = ctx_.host.now();
     if (!arm(handshake_timer_, ctx_.config.handshake_timeout, &Connection::on_handshake_timeout)) {
         finish(std::nullopt);
         return fail(ErrorCode::BufferFull, "connection: cannot arm the handshake timer");
@@ -336,6 +379,10 @@ void Connection::establish(HandshakeOutcome& outcome, MutableByteView leftover) 
     disarm(handshake_timer_);
     head_out_ = std::move(outcome.response);
     phase_ = Phase::Established;
+    observe(Distribution::HandshakeSeconds,
+            static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::microseconds>(
+                                           ctx_.host.now() - accepted_at_)
+                                           .count()));
     session_.emplace(session_config_for(ctx_.config.session, outcome), ctx_.host.now());
 
     ConnectionInfo info{
@@ -799,6 +846,7 @@ Result<void> Connection::send_text(std::string_view text) {
     Result<void> sent = session_->send_text(text);
     if (sent) {
         count(Metric::MessagesOutText);
+        observe_queue_depth();
     }
     return apply_send_policy(std::move(sent));
 }
@@ -810,6 +858,7 @@ Result<void> Connection::send_binary(ByteView data) {
     Result<void> sent = session_->send_binary(data);
     if (sent) {
         count(Metric::MessagesOutBinary);
+        observe_queue_depth();
     }
     return apply_send_policy(std::move(sent));
 }
@@ -861,7 +910,11 @@ Result<void> Connection::stream_finish() {
     if (phase_ != Phase::Established || !session_) {
         return fail(ErrorCode::Closing, "connection closed");
     }
-    return session_->end_message();
+    Result<void> finished = session_->end_message();
+    if (finished) {
+        observe_queue_depth();
+    }
+    return finished;
 }
 
 /// A writer was destroyed with its message open (EC-F34). If the message is already gone because
@@ -927,6 +980,7 @@ void Connection::finish(const std::optional<CloseInfo>& info) {
         const CloseInfo reported = info.value_or(CloseInfo{});
         log_closed(reported.code);
         count(close_metric(reported.code));
+        count(close_code_metric(reported.code));
         guarded([&] { handler_->on_close(*this, reported); });
     }
     ctx_.host.retire(id_);
@@ -1053,6 +1107,20 @@ void Connection::on_write_stall() {
         log(LogLevel::Warn, "peer_stalled", "peer accepts no data, dropping the connection");
         count(Metric::SlowConsumerDrops);
         drop_transport();
+    }
+}
+
+void Connection::observe(Distribution distribution, std::uint64_t value) const noexcept {
+    if (ctx_.metrics != nullptr) {
+        ctx_.metrics->observe(distribution, value);
+    }
+}
+
+/// Before the send policy writes to the socket: what the peer had not yet taken, this message
+/// included.
+void Connection::observe_queue_depth() const noexcept {
+    if (session_) {
+        observe(Distribution::OutboundQueueBytes, session_->buffered_output_bytes());
     }
 }
 

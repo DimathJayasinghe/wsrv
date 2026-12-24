@@ -6,6 +6,30 @@ Known gaps are listed in [docs/RELEASE.md](docs/RELEASE.md). `0.1.0-rc.1` and `0
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-12-24
+
+Reached through `1.3.0-rc.1`; the final tag has the same sources. Upgrade notes: [docs/UPGRADING.md](docs/UPGRADING.md).
+
+### Added
+- **Latency and backlog metrics** (ADR-0046, ROADMAP R3; experimental): histograms `wsrv_handshake_seconds`, `wsrv_loop_lag_seconds` and `wsrv_outbound_queue_bytes`, and in `wsrvd` the gauges `wsrv_ipc_events_pending` and `wsrv_ipc_output_bytes` (how far behind the PHP worker is). No new setting and no C ABI change.
+- The `fuzz-long` workflow also runs weekly (10 minutes a target, on `develop`), and the PHP client's frame decoder and Handshake parser have a seeded mutation fuzzer (`bindings/php/tests/fuzz_decoder.php`).
+- **A conformance suite for IPC clients** (ADR-0047, ROADMAP R4): `tests/conformance/` checks any client of the `wsrvd` application link against a fake daemon (rare cases on demand) and against the real one; golden frames are shared with the C++ codec. The PHP client passes both.
+- `wsrv_close_code_total{code}`: closed connections by their exact close code (a closed set: the RFC 6455 codes, one series for 3000-4999, one for anything else), beside the existing `wsrv_close_total{class}`.
+- `.github/dependabot.yml`: monthly, grouped update pull requests for the SHA-pinned GitHub Actions and the Dockerfile base images (the code has no third-party dependency to update).
+- `docs/DELIVERY.md`: what wsrv promises about delivery and what it does not; and a manual `fuzz-long` workflow that runs every fuzz target for as long as you say.
+- `handshake_timeout_ms` (daemon flag `--handshake-timeout-ms`, `WSRVD_HANDSHAKE_TIMEOUT_MS`, the embedded key; ROADMAP R5): the time from accept to a complete upgrade request, PROXY header and TLS included, was fixed at 5 s outside C++. Default unchanged; `wsrvd --check-config` shows it. The C ABI minor becomes 1.3 (a new key).
+- **The `Forwarded` header (RFC 7239)** (ADR-0029 amendment A1, ROADMAP D3): `client_ip_header = Forwarded` finds the client from the `for=` of each element (`for=192.0.2.60`, `for="[2001:db8::17]:4711"`), with the rule `X-Forwarded-For` uses: the rightmost address that is not a trusted proxy. Elements are split at commas outside quoted-strings. A quote a client leaves open on its own line can at most make the answer the proxy's address; it cannot name another. An element the walk reaches that names no address (no `for`, `unknown`, an obfuscated name, broken grammar) gives the proxy's address, never a step past it.
+- Three fuzz targets for the text that decides who a client is (ROADMAP R2): `fuzz_client_address` (the `X-Forwarded-For` walk: for a client outside the trusted ranges, what it writes on the left never changes the answer), `fuzz_ip_net` (the `trusted_proxy` and `proxy_protocol_from` ranges) and `fuzz_host_header` (compared with the platform's `inet_pton`). 18 targets in all, each replayed and run in CI.
+
+### Changed
+- **Behind a PROXY balancer, a client over its per-IP limit now gets the 429** (or 503) with `Retry-After` on a plain port, as at accept; before, the connection was only closed. On a TLS port it is still only closed (ADR-0021 amendment A1).
+- **On a TLS port, a connection refused at accept is closed without a cleartext answer** (ADR-0021 amendment A1). The per-IP limits (429) and the buffered-bytes budget (503) sent `HTTP/1.1 429 ...` in clear text even there. A TLS client read that as a garbled record and reported a protocol error such as "wrong version number". It now sees a plain close. Plain `ws://` ports keep the answer with `Retry-After`. Counters and log lines are unchanged.
+- **`client_ip_header = Forwarded` now works.** Before, the value was accepted but read as one address; `for=...` is not one, so every client behind the proxy counted as the proxy and shared its per-IP budget. Now each client is counted on its own, so the limits become fairer, not looser. See [docs/UPGRADING.md](docs/UPGRADING.md).
+- **A Host header whose bracketed IPv6 literal ends in an IPv4 part with a leading zero is refused** with 400, for example `Host: [::ffff:096.0.2.1]`. RFC 3986 section 3.2.2 has no leading zero in an IPv4 octet (`010` could be read as octal), and the platform's own parser already refused these; a host name such as `010.example` is not affected. Found by the new `fuzz_host_header`.
+
+### Fixed
+- An address in the configuration (`listen_host`, `admin_host`, `publish_host`, `ipc_host`, `trusted_proxy`, `proxy_protocol_from`) with a NUL byte inside was read up to the NUL and the rest ignored, so `10.0.0.1<NUL>junk` meant `10.0.0.1`. It is now refused, and `wsrvd` does not start. Only a `--config` file or a C++ embedder's `std::string_view` could carry one (a request cannot: the HTTP parser refuses NUL; neither can the environment, the command line or the C ABI).
+
 ## [1.2.0] - 2026-12-23
 
 Reached through `1.2.0-rc.2`; the final tag has the same sources. (`1.2.0-rc.1` was stopped by the release's own image scan before anything was published: see Security.) Upgrade notes: [docs/UPGRADING.md](docs/UPGRADING.md).

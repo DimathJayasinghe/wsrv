@@ -154,6 +154,7 @@ std::optional<Result<void>> EmbeddedConfig::set_more_key(std::string_view key,
         KeyEntry{"broker_max_payload_bytes", &EmbeddedConfig::set_broker_max_payload_bytes},
         KeyEntry{"proxy_protocol", &EmbeddedConfig::set_proxy_protocol},
         KeyEntry{"proxy_protocol_from", &EmbeddedConfig::add_proxy_protocol_from},
+        KeyEntry{"handshake_timeout_ms", &EmbeddedConfig::set_handshake_timeout_ms},
     };
     for (const KeyEntry& entry : kMoreKeys) {
         if (entry.name == key) {
@@ -638,6 +639,16 @@ Result<void> EmbeddedConfig::set_handshake_decision_timeout_ms(std::string_view 
                     "config: handshake_decision_timeout_ms needs a number above 0");
     }
     server_.handshake_decision_timeout = std::chrono::milliseconds{*number};
+    return {};
+}
+
+Result<void> EmbeddedConfig::set_handshake_timeout_ms(std::string_view value) {
+    const auto number = parse_number<std::int64_t>(value);
+    if (!number || *number <= 0) {
+        return fail(ErrorCode::InvalidConfig,
+                    "config: handshake_timeout_ms needs a number above 0");
+    }
+    server_.handshake_timeout = std::chrono::milliseconds{*number};  // at most 24 h: validate()
     return {};
 }
 

@@ -93,6 +93,9 @@ if(WSRV_ENABLE_TLS)
 endif()
 wsrv_add_test(NAME ipc_message_test SOURCES ipc/message_test.cpp LINK wsrv::ipc)
 wsrv_add_test(NAME ipc_frame_decoder_test SOURCES ipc/frame_decoder_test.cpp LINK wsrv::ipc)
+wsrv_add_test(NAME ipc_vectors_test SOURCES ipc/vectors_test.cpp LINK wsrv::ipc)
+target_compile_definitions(ipc_vectors_test PRIVATE
+    WSRV_IPC_VECTORS="${CMAKE_CURRENT_SOURCE_DIR}/conformance/vectors.txt")
 wsrv_add_test(NAME wsrvd_handshake_test SOURCES wsrvd/handshake_test.cpp LINK wsrv::wsrvd)
 wsrv_add_test(NAME wsrvd_config_test SOURCES wsrvd/config_test.cpp LINK wsrv::wsrvd)
 wsrv_add_test(NAME wsrvd_token_format_test SOURCES wsrvd/token_format_test.cpp LINK wsrv::wsrvd)
@@ -158,6 +161,18 @@ if(TARGET echo_c)
 endif()
 set_tests_properties(capi_consumer capi_abi_symbols capi_header_matches_symbols PROPERTIES LABELS capi)
 
+# The IPC client conformance suite (ADR-0047, tests/conformance/README.md), against a fake daemon and
+# against the real one. The reference application proves the suite itself; the broken one proves it
+# can fail.
+set(_conformance ${Python3_EXECUTABLE} -I ${CMAKE_CURRENT_SOURCE_DIR}/conformance/run.py)
+set(_reference "${Python3_EXECUTABLE} -I ${CMAKE_CURRENT_SOURCE_DIR}/conformance/reference_app.py")
+add_test(NAME conformance_fake COMMAND ${_conformance} --client ${_reference})
+add_test(NAME conformance_real COMMAND ${_conformance} --client ${_reference} --wsrvd $<TARGET_FILE:wsrvd>)
+add_test(NAME conformance_broken_client_fails
+    COMMAND ${_conformance} --client "${_reference} --break=length" --only echo)
+set_tests_properties(conformance_broken_client_fails PROPERTIES PASS_REGULAR_EXPRESSION "FAIL fake\\.echo")
+set_tests_properties(conformance_fake conformance_real conformance_broken_client_fails PROPERTIES TIMEOUT 180)
+
 # PHP binding (M12, bindings/php): unit tests of the pure-PHP sidecar client, and an interop test that
 # starts the REAL wsrvd and drives it with the PHP Worker and a raw WebSocket client. PHP is optional
 # for building the server; CI checks that it is present so these cannot be skipped there unnoticed.
@@ -165,13 +180,19 @@ find_program(WSRV_PHP php)
 if(WSRV_PHP)
     add_test(NAME php_unit
         COMMAND ${WSRV_PHP} ${PROJECT_SOURCE_DIR}/bindings/php/tests/run.php)
+    add_test(NAME php_fuzz_decoder COMMAND ${WSRV_PHP} ${PROJECT_SOURCE_DIR}/bindings/php/tests/fuzz_decoder.php)
     add_test(NAME php_interop
         COMMAND ${WSRV_PHP} ${PROJECT_SOURCE_DIR}/bindings/php/tests/interop.php $<TARGET_FILE:wsrvd>)
     add_test(NAME php_tcp_interop
         COMMAND ${WSRV_PHP} ${PROJECT_SOURCE_DIR}/bindings/php/tests/tcp_interop.php $<TARGET_FILE:wsrvd>)
     add_test(NAME php_pusher_interop
         COMMAND ${WSRV_PHP} ${PROJECT_SOURCE_DIR}/bindings/php/tests/pusher_interop.php $<TARGET_FILE:wsrvd>)
-    set_tests_properties(php_unit php_interop php_tcp_interop php_pusher_interop PROPERTIES
+    set(_php_app "${WSRV_PHP} ${PROJECT_SOURCE_DIR}/bindings/php/tests/conformance_app.php")
+    add_test(NAME php_conformance_fake COMMAND ${_conformance} --client ${_php_app})
+    add_test(NAME php_conformance_real
+        COMMAND ${_conformance} --client ${_php_app} --wsrvd $<TARGET_FILE:wsrvd>)
+    set_tests_properties(php_unit php_fuzz_decoder php_interop php_tcp_interop php_pusher_interop
+        php_conformance_fake php_conformance_real PROPERTIES
         LABELS php TIMEOUT 120 ENVIRONMENT "WSRV_PHP_NO_SKIP=1")
 else()
     message(STATUS "php not found: the PHP binding tests are not registered")
@@ -229,6 +250,7 @@ wsrv_add_test(NAME http_bearer_test SOURCES http/bearer_test.cpp LINK wsrv::http
 wsrv_add_test(NAME http_host_test SOURCES http/host_test.cpp LINK wsrv::http)
 wsrv_add_test(NAME http_response_test SOURCES http/response_test.cpp LINK wsrv::http)
 wsrv_add_test(NAME http_proxy_header_test SOURCES http/proxy_header_test.cpp LINK wsrv::http)
+wsrv_add_test(NAME http_forwarded_test SOURCES http/forwarded_test.cpp LINK wsrv::http)
 wsrv_add_test(NAME crypto_base64_test SOURCES crypto/base64_test.cpp LINK wsrv::crypto)
 wsrv_add_test(NAME crypto_sha1_test SOURCES crypto/sha1_test.cpp LINK wsrv::crypto)
 wsrv_add_test(NAME protocol_extension_offer_test SOURCES protocol/extension_offer_test.cpp LINK wsrv::protocol)

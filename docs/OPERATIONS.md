@@ -14,7 +14,7 @@ The defaults and the allowed range of every limit are in `docs/REQUIREMENTS.md` 
 |---|---|
 | Listening | `listen_host`, `listen_port`, `threads` (event loops: start at the number of cores you give it) |
 | Who may connect | `allow_origin` (repeatable), `allow_missing_origin`, `trusted_proxy` (repeatable), `client_ip_header`, `proxy_protocol`, `proxy_protocol_from` (repeatable) |
-| Limits | `max_connections`, `max_connections_per_ip`, `max_new_connections_per_ip_per_second`, `max_message_size`, `max_frame_payload`, `max_fragments`, `max_data_frames_per_second`, `max_pending_send_bytes`, `max_buffered_bytes`, `event_queue_events`, `event_queue_bytes`, `shutdown_grace_ms` |
+| Limits | `max_connections`, `max_connections_per_ip`, `max_new_connections_per_ip_per_second`, `max_message_size`, `max_frame_payload`, `max_fragments`, `max_data_frames_per_second`, `max_pending_send_bytes`, `max_buffered_bytes`, `event_queue_events`, `event_queue_bytes`, `shutdown_grace_ms`, `handshake_timeout_ms` (from accept to a complete upgrade request, default 5000; it includes the PROXY header and TLS) |
 | Authenticating upgrades | `handshake_hook`, `handshake_forward_header` (repeatable), `handshake_decision_timeout_ms`, `max_pending_handshakes` |
 | TLS | `tls_cert`, `tls_key`, `tls_sni` (repeatable) |
 | Compression | `permessage_deflate`, `deflate_server_max_window_bits`, `deflate_server_no_context_takeover`, `deflate_level`, `deflate_min_size`, `deflate_max_ratio` (section 1.1) |
@@ -62,7 +62,7 @@ The tuning keys only matter while the switch is on, in any order; a value outsid
 Two limits keep one client address from taking the whole server: `max_connections_per_ip` (default 100, live connections) and `max_new_connections_per_ip_per_second` (default 50, a token bucket: a burst of one second's worth, then the rate). `0` switches a limit off. In the embedded/`wsrvd` text configuration they are the keys of the same names (`--max-connections-per-ip=N`, `--max-new-connections-per-ip-per-second=N`).
 
 - **Who is "one address":** an IPv4 address; an IPv4-mapped IPv6 address counts as the IPv4 address it maps; any other IPv6 address counts as its **/64** (a subscriber owns at least a /64, so single addresses would let one machine rotate through 2^64 of them). The port is ignored.
-- **What the client sees:** `HTTP/1.1 429 Too Many Requests` with `Retry-After: 1` and a closed connection. A client that already sent its request may see a reset instead: the answer is best effort, the close is the guarantee. The global cap (`max_connections`) keeps its silent close.
+- **What the client sees:** `HTTP/1.1 429 Too Many Requests` with `Retry-After: 1` and a closed connection. A client that already sent its request may see a reset instead: the answer is best effort, the close is the guarantee. **On a TLS port there is no answer, only the close** (the client expects a TLS record, and a cleartext 429 would read as a protocol error; ADR-0021 amendment A1); the same holds for the 503 of the buffered-bytes budget. The refusal shows in `wsrv_connections_total{result="rejected_ip_*"}` and the `ip_limit` log line. The global cap (`max_connections`) keeps its silent close.
 - **Behind a reverse proxy** every user would share the proxy's address, so tell the server which peers are your proxies (section 1.2.1) and the limits then count real clients. **Behind a TCP load balancer** (AWS NLB, HAProxy in `mode tcp`, nginx `stream`, TLS passthrough) switch on its PROXY protocol and `proxy_protocol` (section 1.2.4). **Behind a NAT** every user is still one address: raise the limits or set them to `0` and rate-limit at the edge.
 - **Cost:** a table of at most `2 * max_connections` entries (about 40 bytes plus the map node each), one mutex taken twice per connection life. An idle server holds no per-address state. When the table is full a new address is refused (fail closed), after one sweep of entries that carry no information.
 
@@ -71,14 +71,15 @@ Two limits keep one client address from taking the whole server: `max_connection
 ```ini
 trusted_proxy = 10.0.0.0/8      # repeatable: an address or a CIDR, at most 64; empty (default) = off
 trusted_proxy = 192.168.1.5
-client_ip_header = X-Forwarded-For   # default; any other name is read as one single address
+client_ip_header = X-Forwarded-For   # default; or Forwarded (RFC 7239); any other name is one address
 ```
 
 - **Nothing is believed by default.** The header is read only when the TCP peer is inside `trusted_proxy`; from any other peer it is ignored, so a client that sends `X-Forwarded-For` straight to `wsrvd` gains nothing. List only machines you run.
 - **Which entry is the client:** for `X-Forwarded-For` (a list every proxy appends to) the **rightmost entry that is not itself a trusted proxy**; what lies left of it is controlled by the client and never used. For `X-Real-IP`, `CF-Connecting-IP`, `True-Client-IP` and the like, the single value. Your proxy must set or overwrite the header (nginx: `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;` for a list, `proxy_set_header X-Real-IP $remote_addr;` for one value).
 - **Fail safe:** a missing header, an entry that is not an address, more than 32 entries or more than 1 KiB all leave the proxy's own address in place, so the limits only get stricter.
 - **What changes:** a connection from a trusted proxy takes no per-IP slot at accept (the proxy would exhaust its own budget) but still counts against `max_connections`. Once its upgrade request is valid, the client address is admitted through the per-IP limits (429 or 503 on refusal, like any handshake refusal) and the slot comes back when the connection ends. The application's `open` event, the handshake hook and the logs then show the client, with port 0.
-- **Not yet:** the `Forwarded` (RFC 7239) header. For a TCP load balancer, which cannot add a header, see section 1.2.4.
+- **`Forwarded` (RFC 7239):** set `client_ip_header = Forwarded` when your proxy writes the standard header instead. The client is found the same way, from the `for=` of each element (`for=192.0.2.60`, `for="[2001:db8::17]:4711"`): the rightmost that is not a trusted proxy. An element the walk reaches that names no address gives the proxy's address. That covers an element without `for`, `for=unknown`, an obfuscated `_name`, anything outside the RFC's grammar such as a space after `;`, and an IPv6 address without quotes and brackets. Most proxies write `X-Forwarded-For` as well; use one or the other, not both. If you build the header yourself, quote IPv6 as the RFC requires (`for="[2001:db8::1]"`): a template such as nginx's `for=$remote_addr` gives IPv6 clients the proxy's address, which is safe but not what you want. With nginx, `X-Forwarded-For` is the simpler choice.
+- For a TCP load balancer, which cannot add a header, see section 1.2.4.
 
 ### 1.2.2 Application sends waiting for a loop (ADR-0032)
 
@@ -109,9 +110,9 @@ proxy_protocol_from = 10.0.8.0/24  # required: the balancers, the only peers all
 - **Two lists, two powers.** `proxy_protocol_from` says who may send the PROXY header; `trusted_proxy` says whose `X-Forwarded-For` is believed. On a PROXY port `trusted_proxy` is consulted only for the address a header names (a CDN in front of the balancer, below), never for the balancer itself. Keeping them apart stops a client inside the balancers' range from naming itself with its own `X-Forwarded-For`.
 - **Switch both ends together.** With the balancer sending and `proxy_protocol` off, every upgrade fails (the header reads as a broken request); the other way round, every connection is closed. While you switch, watch `wsrv_connections_total{result="rejected_proxy_header"}` and the `proxy_header_refused` log line (it names the rule the header broke, never its bytes).
 - **Versions:** 1 and 2 are both accepted on the port, told apart by their first bytes. At most 536 bytes (a later version may raise this, never lower it). TLVs (an AWS VPC endpoint id, TLS details) are not used in this version and a CRC32c TLV is not verified. A LOCAL header (the balancer's own health check), `PROXY UNKNOWN`, and UNSPEC, AF_UNIX or datagram headers are served as the balancer, and their `X-Forwarded-For` is never read.
-- **What changes:** the header's source address and port become the client address for the per-IP limits, the application's `open` event, the handshake hook and `log_peer`. The per-IP limits are applied as soon as the header is read, before the TLS handshake, so one client cannot make the server do TLS work faster than its rate. A refusal there closes the connection, counted in `rejected_ip_*`; no answer is guaranteed in this version.
+- **What changes:** the header's source address and port become the client address for the per-IP limits, the application's `open` event, the handshake hook and `log_peer`. The per-IP limits are applied as soon as the header is read, before the TLS handshake, so one client cannot make the server do TLS work faster than its rate. A refusal there is counted in `rejected_ip_*`; on a plain port the client gets the same `429` (or `503`) with `Retry-After` as at accept, on a TLS port only the close (ADR-0021 amendment A1).
 - **A CDN in front of the balancer:** list the CDN's ranges in `trusted_proxy` (not in `proxy_protocol_from`). When a header names one of them, that proxy's `X-Forwarded-For` is read as in section 1.2.1.
-- **Time:** the header must be complete within the handshake deadline (5 s, the same one that covers TLS and the upgrade request; not a `wsrvd` key today).
+- **Time:** the header must be complete within the handshake deadline (`handshake_timeout_ms`, default 5 s, the same one that covers TLS and the upgrade request).
 - **Health checks:** a TCP check on the WebSocket port works (the balancer connects, may send LOCAL, closes; no per-IP slot is taken). An HTTP check on the WebSocket port fails (a plain GET is not an upgrade). Point HTTP checks at the admin `/healthz` directly, not through the PROXY balancer. Give a PROXY listener an `admin_port`: without one, `wsrvd --healthcheck` (the image's `HEALTHCHECK`) probes the WebSocket port from loopback, which is not a balancer, so every probe is counted in `rejected_proxy_untrusted` and logged as `proxy_untrusted`.
 - **Only the WebSocket port.** The admin, publish and IPC listeners never read a header.
 
@@ -259,18 +260,21 @@ ADR-0023. Counters live in one bank per loop (relaxed atomics, no lock) and are 
 | `wsrv_connections_current` | gauge | done |
 | `wsrv_ipc_application_connected` | gauge | done (1.2.0, ADR-0044), `wsrvd` only, experimental: 1 from the moment an application's HELLO is accepted until its link ends, else 0. Alert on `== 0` for longer than your worker's restart takes (a crashed or stuck PHP worker is otherwise invisible to every probe) |
 | `wsrv_buffered_bytes` | gauge | done: bytes the connections hold in partial inbound messages and outbound queues (section 1.2.3, ADR-0040) |
+| `wsrv_ipc_events_pending` | gauge | done (1.3.0, ADR-0046), `wsrvd` only, experimental: events waiting for the application (PHP worker) to take them. A value that stays above 0 means the handler is slower than the traffic. |
+| `wsrv_ipc_output_bytes` | gauge | done (1.3.0, ADR-0046), `wsrvd` only, experimental: bytes written for the application that its socket has not taken yet. |
 | `wsrv_connections_total{result}` | counter | done: `accepted`, `rejected_global_cap` (also a loop too overloaded to take a client), `rejected_ip_connections`, `rejected_ip_rate`, `rejected_ip_table`, `rejected_buffer_budget`, `rejected_proxy_untrusted` and `rejected_proxy_header` (a `proxy_protocol` port, section 1.2.4), `handshake_failed` |
 | `wsrv_messages_total{direction,type}` | counter | done: `in`/`out` x `text`/`binary` (a streamed message counts when it starts) |
 | `wsrv_bytes_total{direction}` | counter | done: bytes at the socket (ciphertext under TLS); `out` counts bytes the transport accepted |
+| `wsrv_close_code_total{code}` | counter | done (1.3.0, roadmap P1.2): the same closes by their exact code: `1000` to `1015` (without 1004), `application` (3000-4999) and `other`; 1005, 1006 and 1015 mean no Close frame arrived. A closed set, so a peer cannot create a series. "Why did my users leave" is a `rate()` of these |
 | `wsrv_close_total{class}` | counter | done: `normal` (1000, 1001), `protocol_error` (1002, 1003, 1007, 1009, 1010), `policy` (1008), `abnormal` (no Close frame: 1005, 1006, 1015), `other` (1011-1014 and application codes) |
 | `wsrv_slow_consumer_drops_total` | counter | done: slow-consumer close (1008) plus write-stall drops |
 | `wsrv_accept_errors_total{errno}` | counter | done: `emfile` (out of descriptors, the reserve-fd trick ran), `other` |
 | `wsrv_tls_handshake_failures_total` | counter | done: TLS failures before the upgrade |
 | `wsrv_broker_publishes_total` | counter | done: validated publishes on the pub/sub broker (section 3.2); only once the application attaches the broker with `Broker::use_metrics(server.shared_metrics())` |
 | `wsrv_broker_deliveries_total{result}` | counter | done: `accepted` (the subscriber's loop took the message for delivery), `refused` (its task queue was full, out of memory, or the server is gone); every subscriber of a publish is one or the other |
-| `wsrv_handshake_seconds` | histogram | not in 1.0, planned (ADR-0023 section 5) |
-| `wsrv_loop_lag_seconds{loop}` | histogram (detects blocking handlers) | not in 1.0, planned |
-| `wsrv_outbound_queue_bytes` | histogram | not in 1.0, planned |
+| `wsrv_handshake_seconds` | histogram | done (1.3.0, ADR-0046), experimental: from the moment a loop takes the accepted connection to the `101` answer, for successful handshakes; PROXY header, TLS and the application's handshake hook included. Waiting for a blocked loop to take the connection is not in it: that shows in `wsrv_loop_lag_seconds`. Refused and timed-out ones are in `wsrv_connections_total{result}`. |
+| `wsrv_loop_lag_seconds` | histogram | done (1.3.0, ADR-0046), experimental: how late each loop's 100 ms timer fired (10 ms resolution), all loops together. Observations above 0.25 s mean something blocks a loop (a C++ handler doing slow work, or an overloaded machine). |
+| `wsrv_outbound_queue_bytes` | histogram | done (1.3.0, ADR-0046), experimental: a connection's outbound queue after a data message was queued on it. Growth in the high buckets means slow clients. |
 | `wsrv_config_reload_total{result}` | counter | not in 1.0, planned (`wsrvd` reload) |
 
 ### 3.1 Admin endpoint
@@ -358,7 +362,7 @@ What to watch: `wsrv_broker_deliveries_total{result="refused"}` rising means a l
 | Start fails with `FdLimit` | log line "needs N descriptors ... soft / hard" | `ulimit -Hn` or systemd `LimitNOFILE=` below `max_connections` + reserve: raise it or lower `max_connections` |
 | Accept errors `EMFILE` | `wsrv_accept_errors_total`, `ulimit -n` | descriptor leak, or other code in an embedding process using the headroom |
 | Many refusals | `wsrv_connections_total{result="rejected_*"}` | global cap, per-IP limits (section 1.2) or an address-spraying flood (`rejected_ip_table`) |
-| High `loop_lag` | handler profile | blocking user code |
+| High `wsrv_loop_lag_seconds` | handler profile, machine CPU | blocking user code, overload |
 | Rising outbound queue / slow-consumer drops | per-conn histogram | slow clients, broadcast too large |
 | Real users get 429 | client address behind one proxy/NAT? | per-address limits (section 1.2): raise or set to 0, limit at the proxy |
 | Many `handshake_failed` | log sample, Origin list | wrong origin config / scanners |

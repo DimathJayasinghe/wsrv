@@ -97,6 +97,8 @@ Minor 3 added the broker frames (12 to 14) and the status value `LIMIT` (12). Mi
 - PHP: `bindings/php` (`Wsrv\Client`, `Wsrv\Worker`).
 - C++ (tests): `tests/support/ipc_client.hpp`, a blocking client with a receive timeout. It speaks the protocol through the same `ipc/` codec the daemon uses; copy it as the starting point for a test of your own application against a real `wsrvd`.
 
+To check a client of your own, run the conformance suite: [tests/conformance](../tests/conformance/README.md).
+
 ## 9. The handshake hook (0.2, ADR-0018)
 Off by default. With `handshake_hook = true` (plus `handshake_forward_header`, `handshake_decision_timeout_ms`, `max_pending_handshakes`; see `docs/OPERATIONS.md`), no upgrade is accepted until the application says so. This is how an application authenticates a WebSocket connection with the cookie or token the browser sent.
 

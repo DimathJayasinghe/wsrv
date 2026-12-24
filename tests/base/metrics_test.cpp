@@ -237,6 +237,11 @@ TEST(MetricsText, TheTextIsBoundedAndEveryLineIsACommentOrASample) {
     for (std::size_t i = 0; i < kCount; ++i) {
         bank.add(metric_at(i), std::numeric_limits<std::uint64_t>::max());
     }
+    for (std::size_t i = 0; i < wsrv::kDistributionCount; ++i) {
+        const auto distribution = static_cast<wsrv::Distribution>(i);
+        bank.observe(distribution, std::numeric_limits<std::uint64_t>::max());
+        bank.observe(distribution, 0);
+    }
     MetricsSnapshot snapshot;
     snapshot.accumulate(bank);
     const std::string text = wsrv::render_prometheus(snapshot, wsrv::MetricsGauges{});
@@ -252,6 +257,89 @@ TEST(MetricsText, TheTextIsBoundedAndEveryLineIsACommentOrASample) {
             << line;
         start = end + 1;
     }
+}
+
+// Histograms (ADR-0046).
+
+std::string rendered(const CounterBank& bank) {
+    MetricsSnapshot snapshot;
+    snapshot.accumulate(bank);
+    return wsrv::render_prometheus(snapshot, wsrv::MetricsGauges{});
+}
+
+bool has_line(const std::string& text, const std::string& line) {
+    return text.find("\n" + line + "\n") != std::string::npos;
+}
+
+TEST(MetricsHistogram, AnUpperBoundIsInclusiveAndTheBucketsAreCumulative) {
+    constexpr auto& kBounds = wsrv::kOutboundQueueBoundsBytes;
+    CounterBank bank;
+    bank.observe(wsrv::Distribution::OutboundQueueBytes, kBounds[0]);          // le="bounds[0]"
+    bank.observe(wsrv::Distribution::OutboundQueueBytes, kBounds[0] + 1);      // the next bucket
+    bank.observe(wsrv::Distribution::OutboundQueueBytes, kBounds.back() + 1);  // only +Inf
+    const std::string text = rendered(bank);
+    const auto bucket = [](const std::string& le, int n) {
+        return "wsrv_outbound_queue_bytes_bucket{le=\"" + le + "\"} " + std::to_string(n);
+    };
+    EXPECT_TRUE(has_line(text, "# TYPE wsrv_outbound_queue_bytes histogram")) << text;
+    EXPECT_TRUE(has_line(text, bucket(std::to_string(kBounds[0]), 1))) << text;
+    EXPECT_TRUE(has_line(text, bucket(std::to_string(kBounds[1]), 2))) << text;
+    EXPECT_TRUE(has_line(text, bucket(std::to_string(kBounds.back()), 2))) << text;
+    EXPECT_TRUE(has_line(text, bucket("+Inf", 3))) << text;
+    EXPECT_TRUE(has_line(text, "wsrv_outbound_queue_bytes_count 3")) << text;
+    const std::uint64_t sum = kBounds[0] + (kBounds[0] + 1) + (kBounds.back() + 1);
+    EXPECT_TRUE(has_line(text, "wsrv_outbound_queue_bytes_sum " + std::to_string(sum))) << text;
+}
+
+TEST(MetricsHistogram, TimeIsRecordedInMicrosecondsAndShownInSeconds) {
+    CounterBank bank;
+    bank.observe(wsrv::Distribution::HandshakeSeconds, 1'500'000);
+    bank.observe(wsrv::Distribution::HandshakeSeconds, 1);
+    const std::string text = rendered(bank);
+    EXPECT_TRUE(has_line(text, "wsrv_handshake_seconds_sum 1.500001")) << text;
+    EXPECT_TRUE(has_line(text, "wsrv_handshake_seconds_count 2")) << text;
+    EXPECT_NE(text.find("wsrv_loop_lag_seconds_bucket{le=\"0.01\"} 0\n"), std::string::npos)
+        << text;
+    EXPECT_NE(text.find("wsrv_loop_lag_seconds_bucket{le=\"1\"} 0\n"), std::string::npos) << text;
+    EXPECT_TRUE(has_line(text, "wsrv_loop_lag_seconds_sum 0")) << text;
+}
+
+TEST(MetricsHistogram, ASnapshotAddsTheBanksOfAllLoops) {
+    wsrv::MetricBanks banks{2};
+    banks.claim().observe(wsrv::Distribution::LoopLagSeconds, 20'000);
+    banks.claim().observe(wsrv::Distribution::LoopLagSeconds, 30'000);
+    const std::string text = wsrv::render_prometheus(banks.snapshot(), wsrv::MetricsGauges{});
+    EXPECT_TRUE(has_line(text, "wsrv_loop_lag_seconds_count 2")) << text;
+    EXPECT_TRUE(has_line(text, "wsrv_loop_lag_seconds_sum 0.05")) << text;
+}
+
+TEST(MetricsText, TheCloseCodesAreOneSeriesEachInAClosedSet) {  // roadmap P1.2
+    const std::string text =
+        wsrv::render_prometheus(wsrv::MetricsSnapshot{}, wsrv::MetricsGauges{});
+    for (const char* code : {"1000",
+                             "1001",
+                             "1002",
+                             "1003",
+                             "1005",
+                             "1006",
+                             "1007",
+                             "1008",
+                             "1009",
+                             "1010",
+                             "1011",
+                             "1012",
+                             "1013",
+                             "1014",
+                             "1015",
+                             "application",
+                             "other"}) {
+        EXPECT_NE(text.find(std::string{"wsrv_close_code_total{code=\""} + code + "\"} 0\n"),
+                  std::string::npos)
+            << code;
+    }
+    EXPECT_EQ(text.find("# TYPE wsrv_close_code_total counter"),
+              text.rfind("# TYPE wsrv_close_code_total counter"))
+        << "declared once";
 }
 
 }  // namespace
