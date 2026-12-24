@@ -64,3 +64,17 @@ Per-IP limits on *established* traffic (data-frame rate is per connection, M4), 
 1. This ADR; `IpLimits` with unit tests (cap, bucket, keys, bound, threads); config fields and validation.
 2. Server wiring (accept, release, 429), integration tests on one and several loops.
 3. Embedded/`wsrvd` keys, OPERATIONS, lesson, edge-case rows.
+
+## Amendment A1 (2026-12-24): the prebuilt answer only on a plain listener
+
+- Status: **Accepted** (ROADMAP R5, from the ADR-0045 review; the direction "answer in clear only on a plain listener" was in the roadmap the owner approved).
+- **Problem.** Section 5 answers a refusal at accept with a prebuilt `429`, and ADR-0040 does the same with a `503`, in one cleartext `send`. On a TLS listener the client's first read expects a TLS record. `HTTP/1.1 429 ...` therefore reads as a garbled record, and the client reports a protocol error ("wrong version number"), not "too many requests". This was never a leak, since the answer is fixed text, but it was wrong on the wire, and it misled whoever debugged it.
+- **Decision.** The prebuilt answer is sent only when the listener has no transport wrapper, that is, on plain TCP. Behind a wrapper (TLS today), the refused connection is closed without a byte. The counters, the log lines and the close itself are unchanged. `Server::answer_if_plain` is the one place that decides, for both refusals.
+- **Options rejected.**
+  - *Finish the TLS handshake, then answer 429.* A full handshake per refused connection is the cost the accept-time check exists to avoid; nginx answers after TLS only because its limits are HTTP-level.
+  - *A TLS alert record in clear* (for example `handshake_failure` before any ClientHello). It is legal before the keys exist, but there is no alert that means "too many requests", and a client would report a handshake failure. That says no more than the close does, and it is one more thing to keep right.
+  - The silent close at layer 4 is what HAProxy's `tcp-request connection reject` and Envoy's connection limits do.
+- **Consequences.**
+  - A browser or library on `wss://` sees a closed connection, not a 429. `wsrv_connections_total{result="rejected_ip_*"}` and the `ip_limit` and `buffer_budget` log lines remain the way an operator sees refusals.
+  - Plain `ws://` listeners keep the 429 and 503 with `Retry-After`, and so does a plain listener that reads the PROXY header, at accept.
+  - The refusal that the PROXY protocol makes once the header names the client (ADR-0045 section 6) still closes without an answer. Answering it on a plain listener is the remaining R5 item.

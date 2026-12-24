@@ -442,9 +442,7 @@ void Server::refuse_for_ip_limit(Fd client, Admission verdict) {
     if ((total & (total - 1)) == 0) {  // log the 1st, 2nd, 4th, 8th...: rate-limited
         logger_.log(LogLevel::Warn, "ip_limit", "server: per-IP limit reached, refusing clients");
     }
-    const std::string_view answer = verdict == Admission::TableFull ? kAnswer503 : kAnswer429;
-    static_cast<void>(
-        sys_.send(client.get(), answer.data(), answer.size(), MSG_NOSIGNAL | MSG_DONTWAIT));
+    answer_if_plain(client, verdict == Admission::TableFull ? kAnswer503 : kAnswer429);
 }  // the descriptor is closed here
 
 /// The buffered-bytes budget is used up (ADR-0040): say so in one send and close, like a refused
@@ -458,9 +456,19 @@ void Server::refuse_for_buffer_budget(Fd client) {
                     "buffer_budget",
                     "server: buffered-bytes budget used up, refusing clients");
     }
-    static_cast<void>(
-        sys_.send(client.get(), kAnswer503.data(), kAnswer503.size(), MSG_NOSIGNAL | MSG_DONTWAIT));
+    answer_if_plain(client, kAnswer503);
 }  // the descriptor is closed here
+
+/// The prebuilt answer, in one non-blocking send, only on a plain listener (ADR-0021 amendment A1).
+/// Behind a transport wrapper (TLS) the client expects a record of that protocol, so cleartext
+/// HTTP would only read as a garbled record: the close alone is the answer there.
+void Server::answer_if_plain(const Fd& client, std::string_view answer) {
+    if (wrapper_ != nullptr) {
+        return;
+    }
+    static_cast<void>(
+        sys_.send(client.get(), answer.data(), answer.size(), MSG_NOSIGNAL | MSG_DONTWAIT));
+}
 
 /// A peer outside `proxy_protocol_from` on a PROXY listener (ADR-0045): counted, logged on the 1st,
 /// 2nd, 4th... time (a scanner must not flood the log), closed by the caller. No answer: the peer

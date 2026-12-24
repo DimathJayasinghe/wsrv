@@ -4,8 +4,8 @@ What is done, what is next, open questions and decisions, so a new session can c
 
 ## State (2026-12-24)
 
-- **Base:** `develop` at `4755675` (R2 merged), `main` at `e84c1d6` (1.2.0). PR #141 (`feat/audit-followups`, close-code metrics, DELIVERY.md, fuzz-long workflow) is still open against `develop`; expect small conflicts in `src/base/metrics.hpp`, `CHANGELOG.md` and `docs/OPERATIONS.md`.
-- **Branches:** `feat/forwarded-header` (D3).
+- **Base:** `develop` at `5f35b9d` (R2, D3 and the R5 key merged), `main` at `e84c1d6` (1.2.0). PR #141 (`feat/audit-followups`, close-code metrics, DELIVERY.md, fuzz-long workflow) is still open against `develop`; expect small conflicts in `src/base/metrics.hpp`, `CHANGELOG.md` and `docs/OPERATIONS.md`.
+- **Branches:** `fix/no-cleartext-refusal-on-tls` (R5).
 
 ## Done
 
@@ -27,19 +27,22 @@ Tag `v1.2.0` on `main` at `ef6f7c1`, reached through `v1.2.0-rc.2` (`rc.1` was s
 ## In progress (after 1.2.0)
 
 - **R2** merged into `develop` as #150 (`4755675`): fuzz targets for the client-address parsers; two bugs found and fixed (see CHANGELOG [Unreleased]).
-- **D3, the `Forwarded` header (RFC 7239)** (branch `feat/forwarded-header`, from `develop` at `4755675`): ADR-0029 amendment A1; `src/http/forwarded.*` (quote-aware element splitter, strict pair grammar); `ForwardedStyle::Forwarded` and the shared walk in `client_ip.cpp` (an element the walk reaches without a usable `for` gives no answer); `fuzz_client_address` extended (per-style hops, "that hop or nothing" for same-line appends, the RFC 7239 7.4 rewrite relation, seeds re-encoded); docs (OPERATIONS 1.2, wsrv.h, `wsrvd --help`, EC-N21, SECURITY_DESIGN 7, CHANGELOG, UPGRADING), lesson 64.
+- **D3, the `Forwarded` header (RFC 7239)**, merged as #151 (`fff915b`): ADR-0029 amendment A1; `src/http/forwarded.*` (quote-aware element splitter, strict pair grammar); `ForwardedStyle::Forwarded` and the shared walk in `client_ip.cpp` (an element the walk reaches without a usable `for` gives no answer); `fuzz_client_address` extended (per-style hops, "that hop or nothing" for same-line appends, the RFC 7239 7.4 rewrite relation, seeds re-encoded); docs (OPERATIONS 1.2, wsrv.h, `wsrvd --help`, EC-N21, SECURITY_DESIGN 7, CHANGELOG, UPGRADING), lesson 64.
   - Tests first: 8 of 10 syntax tests and 3 walk tests red against stubs. One real bug found by them: a line ending in `\` inside an open quote lost its last element.
   - Mutations: a splitter that ignores quotes, and a walk that steps over unusable elements, each fail their unit test and `fuzz_client_address`.
   - Evidence: `fuzz_client_address` 600 s clean on the final code (4.5 million runs; slower per input than R2 because each input now checks more relations); full dev suite (GCC 15, ASan+UBSan) 1763 of 1763, 2 skipped by design; gates clean; clang-tidy clean on `wsrv_http` and `wsrv_server` (it first asked for `forwarded.cpp` to be split into smaller functions, done without a change in behaviour, then re-tested and re-fuzzed).
 
-- **R5, `handshake_timeout_ms`** (branch `feat/handshake-timeout-key`, stacked on `feat/forwarded-header`; rebase onto `develop` after #151 is squash-merged): the embedded key (so also `--handshake-timeout-ms` and `WSRVD_HANDSHAKE_TIMEOUT_MS`), shown by `--check-config`; C ABI 1.3; tests first (config key, check-config by flag and by environment). Evidence: full dev suite 1765 of 1765; gates clean; clang-tidy clean on `wsrv_capi` and `wsrv_wsrvd` (the key sits in the second key table, like the 1.2 keys, to keep `set` under the size limit).
+- **R5, `handshake_timeout_ms`**, merged as #152 (`5f35b9d`): the embedded key (so also `--handshake-timeout-ms` and `WSRVD_HANDSHAKE_TIMEOUT_MS`), shown by `--check-config`; C ABI 1.3; tests first (config key, check-config by flag and by environment). Evidence: full dev suite 1765 of 1765; gates clean; clang-tidy clean on `wsrv_capi` and `wsrv_wsrvd` (the key sits in the second key table, like the 1.2 keys, to keep `set` under the size limit).
+- **R5, no cleartext refusal on a TLS port** (branch `fix/no-cleartext-refusal-on-tls`, PR to `develop`): ADR-0021 amendment A1; `Server::answer_if_plain` sends the prebuilt 429/503 only when there is no transport wrapper. Test first (`TlsServer.AnAddressOverItsLimitIsClosedWithoutACleartextAnswer`, red: it received `HTTP/1.1 429 ...` on the TLS port). New row EC-T08. Evidence: full dev suite 1762 of 1764, the two failures passing 3 of 3 alone (see the flake note below); gates and clang-tidy on `wsrv_server` clean.
+  - **Flake seen once:** `ProxyProtocolServer.AHeaderSplitAcrossSegmentsIsWaitedFor` got no `101` within 5 s during that full-suite run (the machine was loaded: another test took 12 s). It passed 3 of 3 alone and 480 of 480 in a stress run (8 processes, 60 repeats each). Tracing `ProxyHeaderTransport` for three segments found no bug. The cause is not known; watch for it in CI.
 
 ## Next
 
 1. R3, R4, R5 (ROADMAP).
 2. Release 1.3.0 once enough has landed (owner's call); then the Hashnode article.
-3. When PR #141 lands: its fuzz-long workflow needs the three new targets in its list.
-4. Small follow-up found by the R2 review: `wsrvd`'s `--config` reader (`read_config_file`, `apply_file_text`) accepts NUL and other control bytes anywhere in the file. Address values are now safe (`parse_endpoint` refuses NUL), but the file as a whole could be refused with a line number instead.
+3. R5, the last item: answer a header-time per-IP refusal (PROXY, plain listener) with the prebuilt 429/503 instead of a bare close.
+4. When PR #141 lands: its fuzz-long workflow needs the three new targets in its list.
+5. Small follow-up found by the R2 review: `wsrvd`'s `--config` reader (`read_config_file`, `apply_file_text`) accepts NUL and other control bytes anywhere in the file. Address values are now safe (`parse_endpoint` refuses NUL), but the file as a whole could be refused with a line number instead.
 
 ## Open questions for the owner
 

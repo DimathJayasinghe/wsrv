@@ -182,6 +182,7 @@ Column "Expected" is the required server behaviour. Close codes per RFC 6455 §7
 | EC-T05 | Renegotiation attempt | Refused |
 | EC-T06 | Large write with partial `SSL_write` retry semantic (same buffer) | Correct |
 | EC-T07 | Slow TLS handshake (slowloris) | Handshake timeout |
+| EC-T08 | A connection refused at accept on a TLS port (per-IP limit, buffered-bytes budget) | Closed without a byte: no cleartext 429/503 (ADR-0021 A1; `TlsServer.AnAddressOverItsLimitIsClosedWithoutACleartextAnswer`) |
 
 ## 8. permessage-deflate (EC-D) — M9
 

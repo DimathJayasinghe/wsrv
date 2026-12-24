@@ -215,6 +215,25 @@ TEST(TlsServer, APlainHttpRequestOnTheTlsPortIsClosed) {  // EC-T02
     EXPECT_TRUE(honest.upgrade());
 }
 
+// ADR-0021 amendment A1: an address over its limit is refused at accept. On a plain port that is a
+// prebuilt 429; on a TLS port the client expects a TLS record, so it gets no bytes at all, only the
+// close (a cleartext "HTTP/1.1 429" there reads as a garbled record, "wrong version number").
+TEST(TlsServer, AnAddressOverItsLimitIsClosedWithoutACleartextAnswer) {
+    Tls tls;
+    EchoFactory factory;
+    wsrv::ServerBuilder builder = builder_for(factory, tls.wrapper.get());
+    builder.config().max_connections_per_ip = 1;
+    builder.config().max_new_connections_per_ip_per_second = 0;
+    RunningServer running{std::move(builder)};
+    TlsClient first{running.port()};
+    ASSERT_TRUE(first.upgrade());  // holds the one slot of 127.0.0.1
+    TcpClient second{running.port()};
+    ASSERT_TRUE(second.valid());
+    EXPECT_EQ(second.read_all(), "") << "no cleartext answer on a TLS port";
+    EXPECT_TRUE(second.wait_for_eof());
+    EXPECT_TRUE(echoes(first, 10)) << "the client inside its limit is not disturbed";
+}
+
 TEST(TlsServer, ATlsClientOnAPlainPortIsClosed) {  // EC-T02, EC-H22
     EchoFactory factory;
     RunningServer running{builder_for(factory, nullptr)};
