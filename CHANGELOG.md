@@ -6,6 +6,15 @@ Known gaps are listed in [docs/RELEASE.md](docs/RELEASE.md). `0.1.0-rc.1` and `0
 
 ## [Unreleased]
 
+### Added
+- Three fuzz targets for the text that decides who a client is (ROADMAP R2): `fuzz_client_address` (the `X-Forwarded-For` walk: for a client outside the trusted ranges, what it writes on the left never changes the answer), `fuzz_ip_net` (the `trusted_proxy` and `proxy_protocol_from` ranges) and `fuzz_host_header` (compared with the platform's `inet_pton`). 18 targets in all, each replayed and run in CI.
+
+### Changed
+- **A Host header whose bracketed IPv6 literal ends in an IPv4 part with a leading zero is refused** with 400, for example `Host: [::ffff:096.0.2.1]`. RFC 3986 section 3.2.2 has no leading zero in an IPv4 octet (`010` could be read as octal), and the platform's own parser already refused these; a host name such as `010.example` is not affected. Found by the new `fuzz_host_header`.
+
+### Fixed
+- An address in the configuration (`listen_host`, `admin_host`, `publish_host`, `ipc_host`, `trusted_proxy`, `proxy_protocol_from`) with a NUL byte inside was read up to the NUL and the rest ignored, so `10.0.0.1<NUL>junk` meant `10.0.0.1`. It is now refused, and `wsrvd` does not start. Only a `--config` file or a C++ embedder's `std::string_view` could carry one (a request cannot: the HTTP parser refuses NUL; neither can the environment, the command line or the C ABI).
+
 ## [1.2.0] - 2026-12-23
 
 Reached through `1.2.0-rc.2`; the final tag has the same sources. (`1.2.0-rc.1` was stopped by the release's own image scan before anything was published: see Security.) Upgrade notes: [docs/UPGRADING.md](docs/UPGRADING.md).

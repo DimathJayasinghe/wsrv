@@ -15,6 +15,7 @@ Order: security, then hardening of what exists, then developer experience, then 
 - **Problem:** `client_address` (X-Forwarded-For), `is_valid_host_header` and `parse_ip_net` parse peer or operator text and are not fuzzed.
 - **Approach:** three small libFuzzer targets with property assertions (no crash, rightmost-untrusted rule, round-trip of a canonical CIDR), corpus, and the two CI lists.
 - **Acceptance:** each runs clean for 10 minutes locally; CI replays the corpus. **Size:** S. **API:** none.
+- **Status:** done on `feat/fuzz-address-parsers` (2026-12-24); found and fixed two bugs (PROGRESS.md).
 
 ### R3. Tail latency and worker lag in the metrics (audit P1.1)
 - **Problem:** counters cannot show a p99 or a blocked loop; nothing says how far behind the PHP worker is.

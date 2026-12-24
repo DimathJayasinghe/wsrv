@@ -166,6 +166,12 @@ TEST(ClientIpList, TheListIsBounded) {
     EXPECT_EQ("10.0.0.1:0", list_answer(trusted, {ok})) << "32 are the limit";
     EXPECT_EQ("none", list_answer(trusted, {std::string(2000, ' ') + "203.0.113.7"}))
         << "a value over 1 KiB";
+    // The byte cap counts every line together: 1024 bytes in all are read, 1025 are not.
+    const std::string proxy = "10.0.0.2";
+    const std::string at_cap = std::string(1024 - proxy.size() - 11, ' ') + "203.0.113.7";
+    const std::string over_cap = " " + at_cap;
+    EXPECT_EQ("203.0.113.7:0", list_answer(trusted, {at_cap, proxy})) << "1024 bytes";
+    EXPECT_EQ("none", list_answer(trusted, {over_cap, proxy})) << "1025 bytes";
 }
 
 TEST(ClientIpSingle, TheOneValueIsTheClient) {

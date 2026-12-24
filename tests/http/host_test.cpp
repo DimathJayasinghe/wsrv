@@ -23,7 +23,8 @@ TEST(HostHeader, AcceptsRegNamesIpv4AndIpv6LiteralsWithOptionalPorts) {
                              "%41.example",
                              "h:0",
                              "h:65535",
-                             "[::ffff:192.0.2.1]"}) {
+                             "[::ffff:192.0.2.1]",
+                             "[::ffff:0.10.100.255]"}) {
         EXPECT_TRUE(is_valid_host_header(host)) << host;
     }
 }
@@ -58,6 +59,11 @@ TEST(HostHeader, RejectsEverythingElse) {
         "a,b",  // comma list is not one host (',' is a sub-delim but the header must name ONE host)
         std::string{"a\0b", 3},
         "a\tb",
+        // RFC 3986 section 3.2.2: a dec-octet has no leading zero (found by fuzz_host_header,
+        // which compares the check with the platform's inet_pton)
+        "[::ffff:096.0.2.1]:443",
+        "[::ffff:1.2.3.04]",
+        "[::00.1.2.3]",
     };
     for (const std::string& host : bad) {
         EXPECT_FALSE(is_valid_host_header(host)) << host;

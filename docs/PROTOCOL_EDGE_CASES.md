@@ -10,7 +10,7 @@ Column "Expected" is the required server behaviour. Close codes per RFC 6455 §7
 |---|---|---|
 | EC-H01 | Method not `GET` | 405 + `Allow: GET`, close |
 | EC-H02 | HTTP/1.0 or version < 1.1 | 400 / 505, close |
-| EC-H03 | Missing `Host` | 400 |
+| EC-H03 | Missing or invalid `Host` (RFC 9112 section 3.2: one host and an optional port; a bracketed IPv6 literal follows RFC 3986, so an IPv4 part has no leading zero) | 400 |
 | EC-H04 | Duplicate `Host` / `Sec-WebSocket-Key` / `Sec-WebSocket-Version` | 400 |
 | EC-H05 | `Upgrade` missing or not `websocket` (any case: `WebSocket`, `WEBSOCKET` OK) | 400. (An Upgrade to another protocol is a request this endpoint does not serve; RFC 9110 lets a server ignore Upgrade. 426 is used for an unsupported `Sec-WebSocket-Version`, EC-H08.) |
 | EC-H06 | `Connection` lacks `upgrade` token; token list (`keep-alive, Upgrade`) | Case-insensitive token match; list accepted |
@@ -204,7 +204,7 @@ Column "Expected" is the required server behaviour. Close codes per RFC 6455 §7
 | Autobahn sections 1–10 | EC-F, EC-U, EC-C core |
 | Autobahn 12–13 | EC-D |
 | Unit + property tests | splitting, checked math, state machine |
-| Fuzzers | EC-H14/15, EC-F21/22, EC-U09, EC-D04 |
+| Fuzzers | EC-H03 (`fuzz_host_header`), EC-H14/15, EC-F21/22, EC-U09, EC-D04 |
 | Integration (real sockets, fault injection) | EC-N, EC-A, EC-H20/21/26 |
 | Soak / chaos | EC-N09–N15 |
 
