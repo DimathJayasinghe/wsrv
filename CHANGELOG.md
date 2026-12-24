@@ -7,9 +7,11 @@ Known gaps are listed in [docs/RELEASE.md](docs/RELEASE.md). `0.1.0-rc.1` and `0
 ## [Unreleased]
 
 ### Added
+- **The `Forwarded` header (RFC 7239)** (ADR-0029 amendment A1, ROADMAP D3): `client_ip_header = Forwarded` finds the client from the `for=` of each element (`for=192.0.2.60`, `for="[2001:db8::17]:4711"`), with the rule `X-Forwarded-For` uses: the rightmost address that is not a trusted proxy. Elements are split at commas outside quoted-strings. A quote a client leaves open on its own line can at most make the answer the proxy's address; it cannot name another. An element the walk reaches that names no address (no `for`, `unknown`, an obfuscated name, broken grammar) gives the proxy's address, never a step past it.
 - Three fuzz targets for the text that decides who a client is (ROADMAP R2): `fuzz_client_address` (the `X-Forwarded-For` walk: for a client outside the trusted ranges, what it writes on the left never changes the answer), `fuzz_ip_net` (the `trusted_proxy` and `proxy_protocol_from` ranges) and `fuzz_host_header` (compared with the platform's `inet_pton`). 18 targets in all, each replayed and run in CI.
 
 ### Changed
+- **`client_ip_header = Forwarded` now works.** Before, the value was accepted but read as one address; `for=...` is not one, so every client behind the proxy counted as the proxy and shared its per-IP budget. Now each client is counted on its own, so the limits become fairer, not looser. See [docs/UPGRADING.md](docs/UPGRADING.md).
 - **A Host header whose bracketed IPv6 literal ends in an IPv4 part with a leading zero is refused** with 400, for example `Host: [::ffff:096.0.2.1]`. RFC 3986 section 3.2.2 has no leading zero in an IPv4 octet (`010` could be read as octal), and the platform's own parser already refused these; a host name such as `010.example` is not affected. Found by the new `fuzz_host_header`.
 
 ### Fixed

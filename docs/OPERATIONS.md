@@ -71,14 +71,15 @@ Two limits keep one client address from taking the whole server: `max_connection
 ```ini
 trusted_proxy = 10.0.0.0/8      # repeatable: an address or a CIDR, at most 64; empty (default) = off
 trusted_proxy = 192.168.1.5
-client_ip_header = X-Forwarded-For   # default; any other name is read as one single address
+client_ip_header = X-Forwarded-For   # default; or Forwarded (RFC 7239); any other name is one address
 ```
 
 - **Nothing is believed by default.** The header is read only when the TCP peer is inside `trusted_proxy`; from any other peer it is ignored, so a client that sends `X-Forwarded-For` straight to `wsrvd` gains nothing. List only machines you run.
 - **Which entry is the client:** for `X-Forwarded-For` (a list every proxy appends to) the **rightmost entry that is not itself a trusted proxy**; what lies left of it is controlled by the client and never used. For `X-Real-IP`, `CF-Connecting-IP`, `True-Client-IP` and the like, the single value. Your proxy must set or overwrite the header (nginx: `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;` for a list, `proxy_set_header X-Real-IP $remote_addr;` for one value).
 - **Fail safe:** a missing header, an entry that is not an address, more than 32 entries or more than 1 KiB all leave the proxy's own address in place, so the limits only get stricter.
 - **What changes:** a connection from a trusted proxy takes no per-IP slot at accept (the proxy would exhaust its own budget) but still counts against `max_connections`. Once its upgrade request is valid, the client address is admitted through the per-IP limits (429 or 503 on refusal, like any handshake refusal) and the slot comes back when the connection ends. The application's `open` event, the handshake hook and the logs then show the client, with port 0.
-- **Not yet:** the `Forwarded` (RFC 7239) header. For a TCP load balancer, which cannot add a header, see section 1.2.4.
+- **`Forwarded` (RFC 7239):** set `client_ip_header = Forwarded` when your proxy writes the standard header instead. The client is found the same way, from the `for=` of each element (`for=192.0.2.60`, `for="[2001:db8::17]:4711"`): the rightmost that is not a trusted proxy. An element the walk reaches that names no address gives the proxy's address. That covers an element without `for`, `for=unknown`, an obfuscated `_name`, anything outside the RFC's grammar such as a space after `;`, and an IPv6 address without quotes and brackets. Most proxies write `X-Forwarded-For` as well; use one or the other, not both. If you build the header yourself, quote IPv6 as the RFC requires (`for="[2001:db8::1]"`): a template such as nginx's `for=$remote_addr` gives IPv6 clients the proxy's address, which is safe but not what you want. With nginx, `X-Forwarded-For` is the simpler choice.
+- For a TCP load balancer, which cannot add a header, see section 1.2.4.
 
 ### 1.2.2 Application sends waiting for a loop (ADR-0032)
 
