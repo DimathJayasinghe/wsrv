@@ -9,6 +9,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <mutex>
+#include <string_view>
 #include <unordered_map>
 
 namespace wsrv {
@@ -31,6 +32,22 @@ enum class Admission : std::uint8_t {
 
 /// Which counter a refusal belongs to (ADR-0023): the reason is a closed set, never peer data.
 [[nodiscard]] Metric refusal_metric(Admission verdict) noexcept;
+
+/// The prebuilt answers to a refused address (ADR-0021 section 5): one non-blocking send on a
+/// socket that has written nothing yet, so these few bytes always fit, and only on a plain
+/// listener (amendment A1: behind TLS the close alone is the answer). The 503 is also the answer
+/// of the buffered-bytes budget (ADR-0040).
+inline constexpr std::string_view kRefusalAnswer429 =
+    "HTTP/1.1 429 Too Many Requests\r\nRetry-After: 1\r\nConnection: close\r\nContent-Length: "
+    "0\r\n\r\n";
+inline constexpr std::string_view kRefusalAnswer503 =
+    "HTTP/1.1 503 Service Unavailable\r\nRetry-After: 1\r\nConnection: close\r\nContent-Length: "
+    "0\r\n\r\n";
+
+/// The table being full (an address-spraying flood) is a 503, the limits themselves are a 429.
+[[nodiscard]] constexpr std::string_view refusal_answer(Admission verdict) noexcept {
+    return verdict == Admission::TableFull ? kRefusalAnswer503 : kRefusalAnswer429;
+}
 
 /// Per-address connection count and new-connection rate, shared by the accept path (loop 0) and
 /// every loop that ends a connection (ADR-0021 options 3). One mutex, held for a single map

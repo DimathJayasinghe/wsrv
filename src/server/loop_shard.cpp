@@ -4,7 +4,10 @@
 #include "net/plain_transport.hpp"
 
 #include <new>
+#include <string_view>
 #include <utility>
+
+#include <sys/socket.h>
 
 namespace wsrv {
 
@@ -94,9 +97,10 @@ void LoopShard::adopt(Fd client, const Endpoint& peer, ConnectionId id) {
             // Directly on the socket, under TLS: the header comes before the ClientHello
             // (ADR-0045).
             proxied = std::make_shared<ProxiedClient>();
+            const int socket = transport->fd();  // owned by the transport, which outlives the call
             transport = std::make_unique<ProxyHeaderTransport>(
-                std::move(transport), [this, id, proxied](const ProxyHeaderResult& header) {
-                    return on_proxy_header(header, id, *proxied);
+                std::move(transport), [this, id, proxied, socket](const ProxyHeaderResult& header) {
+                    return on_proxy_header(header, id, *proxied, socket);
                 });
         }
         if (shared_.wrapper != nullptr) {
@@ -140,7 +144,8 @@ void LoopShard::abort_all() {
 /// logged (T14).
 Result<void> LoopShard::on_proxy_header(const ProxyHeaderResult& header,
                                         ConnectionId id,
-                                        ProxiedClient& proxied) {
+                                        ProxiedClient& proxied,
+                                        int socket) {
     if (header.status != ProxyHeaderStatus::Complete) {
         bank_.add(Metric::RejectedProxyHeader);
         // The parser's reason is fixed text naming the rule, never header bytes (T14).
@@ -164,6 +169,13 @@ Result<void> LoopShard::on_proxy_header(const ProxyHeaderResult& header,
                              "per-IP limit reached behind a PROXY balancer, closing the connection",
                              id,
                              peer});
+        // Nothing was written yet, so the prebuilt answer fits; only in clear on a plain listener
+        // (ADR-0021 amendment A1).
+        if (shared_.wrapper == nullptr) {
+            const std::string_view answer = refusal_answer(verdict);
+            static_cast<void>(shared_.sys.send(
+                socket, answer.data(), answer.size(), MSG_NOSIGNAL | MSG_DONTWAIT));
+        }
         return fail(ErrorCode::ConnectionClosed, "per-IP limit reached");
     }
     proxied.slot = proxied.source;

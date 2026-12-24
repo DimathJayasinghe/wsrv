@@ -52,6 +52,8 @@ The per-IP limits are checked when the header is parsed, inside the decorator's 
 
 One case goes the other way: if the header names an address that is itself a trusted proxy (a CDN in front of the balancer), the server reads that proxy's `X-Forwarded-For` after the request, exactly as ADR-0029 does for a direct connection from it.
 
+
+The refusal answers in the protocol on the wire. On a plain port that is the same prebuilt `429` as at accept, written on the socket before anything else was. On a TLS port, where the client expects a TLS record, it is the close alone (ADR-0021 amendment A1).
 ## Tests worth reading
 - `tests/http/proxy_header_test.cpp`: the grammar, one rule per case. *Every prefix of a valid header needs more* is the property the transport depends on.
 - `tests/server/proxy_header_transport_test.cpp`: a fake transport shows the split header, the bytes behind the header, a refusal that stays final.
