@@ -22,7 +22,7 @@ Order: security, then hardening of what exists, then developer experience, then 
 - **Approach:** fixed-bucket histograms in per-loop banks, a loop-lag sample from the timer wheel, `wsrv_ipc_events_pending` and `wsrv_ipc_output_bytes` gauges; bucket bounds compile-time constants.
 - **Acceptance:** a test with a blocking handler moves the lag histogram; a full scrape stays under 20 KB. **Size:** M. **API:** additive metrics (marked experimental first).
 
-### R4. A conformance suite for IPC clients (audit P1.3)
+### R4. A conformance suite for IPC clients (audit P1.3) - done (ADR-0047, 1.3.0)
 - **Problem:** the IPC protocol is the door for every other language and only the PHP client is tested against it.
 - **Approach:** golden frame vectors as data files plus a black-box runner that drives a client through HELLO refusals, send, close, broker commands, backpressure and reconnect.
 - **Acceptance:** the PHP client passes in CI; a deliberately broken client fails. **Size:** M. **Depends on:** nothing; unblocks F5. **API:** none.

@@ -51,5 +51,6 @@ One decision per file, immutable once *Accepted* (supersede with a new ADR). Use
 
 | [0045](0045-proxy-protocol.md) | The PROXY protocol (v1 and v2) on the WebSocket listener: read under TLS, required from the balancers in `proxy_protocol_from` (a list of its own, never `trusted_proxy`, never every address) and refused from anyone else, the named client admitted through the per-IP limits before TLS | Accepted |
 | [0046](0046-histograms-and-worker-gauges.md) | Latency histograms, loop lag and worker-queue gauges | Accepted |
+| [0047](0047-ipc-conformance-suite.md) | A conformance suite for IPC clients: a fake daemon and the real one | Accepted |
 
 Statuses: Proposed → Accepted → (Deprecated | Superseded by ADR-NNNN). The project owner moves Proposed → Accepted.

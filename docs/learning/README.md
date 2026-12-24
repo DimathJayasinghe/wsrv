@@ -70,5 +70,6 @@ We teach as we build. Each lesson answers three questions: **What** are we build
 | 63 | [Properties a fuzzer can check](63-properties-a-fuzzer-can-check.md) | next | written |
 | 64 | [A header the client helped write](64-a-header-the-client-helped-write.md) | next | written |
 | 65 | [Histograms: what the slow one percent saw](65-histograms-what-the-slow-one-percent-saw.md) | next | written |
+| 66 | [A test that plays the other side](66-a-test-that-plays-the-other-side.md) | next | written |
 
 Lesson template: *Goal → Background (the problem) → Design (why this way) → Walkthrough (code, small steps) → Tests (what proves it works) → Pitfalls → Exercises.*
