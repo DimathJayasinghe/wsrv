@@ -4,8 +4,8 @@ What is done, what is next, open questions and decisions, so a new session can c
 
 ## State (2026-12-24)
 
-- **Base:** `develop` at `811c824` (R2, D3, the R5 key and the TLS refusal fix merged), `main` at `e84c1d6` (1.2.0). PR #141 (`feat/audit-followups`, close-code metrics, DELIVERY.md, fuzz-long workflow) is still open against `develop`; expect small conflicts in `src/base/metrics.hpp`, `CHANGELOG.md` and `docs/OPERATIONS.md`.
-- **Branches:** `feat/proxy-refusal-answer` (R5, the last item).
+- **Base:** `develop` (R2, D3, R5 items 1-3 and PR #141 merged), `main` at `e84c1d6` (1.2.0).
+- **Branches:** `feat/histograms` (R3), waiting for the owner's choice of bucket bounds (`src/base/histogram_bounds.hpp`).
 
 ## Done
 
@@ -36,11 +36,11 @@ Tag `v1.2.0` on `main` at `ef6f7c1`, reached through `v1.2.0-rc.2` (`rc.1` was s
 - **R5, no cleartext refusal on a TLS port**, merged as #153 (`811c824`): ADR-0021 amendment A1; `Server::answer_if_plain` sends the prebuilt 429/503 only when there is no transport wrapper. Test first (`TlsServer.AnAddressOverItsLimitIsClosedWithoutACleartextAnswer`, red: it received `HTTP/1.1 429 ...` on the TLS port). New row EC-T08. Evidence: full dev suite 1762 of 1764, the two failures passing 3 of 3 alone (see the flake note below); gates and clang-tidy on `wsrv_server` clean.
   - **Flake seen once:** `ProxyProtocolServer.AHeaderSplitAcrossSegmentsIsWaitedFor` got no `101` within 5 s during that full-suite run (the machine was loaded: another test took 12 s). It passed 3 of 3 alone and 480 of 480 in a stress run (8 processes, 60 repeats each). Tracing `ProxyHeaderTransport` for three segments found no bug. The cause is not known; watch for it in CI.
 
-- **R5, the answer at the PROXY header** (branch `feat/proxy-refusal-answer`): a client the header names that is over its per-IP limit gets the prebuilt 429/503 on a plain listener (`refusal_answer()` in `ip_limits.hpp`, shared with the accept path), the close alone behind TLS. `ThePerIpLimitCountsTheClientTheHeaderNamesNotTheBalancer` now expects the 429 (red first); `TlsServerProxyProtocol.AClientOverItsLimitIsClosedWithoutACleartextAnswer` guards the TLS side. Evidence: full dev suite 1767 of 1767; gates and clang-tidy on `wsrv_server` clean.
+- **R5, the answer at the PROXY header** (merged as #154, `792794f`): a client the header names that is over its per-IP limit gets the prebuilt 429/503 on a plain listener (`refusal_answer()` in `ip_limits.hpp`, shared with the accept path), the close alone behind TLS. `ThePerIpLimitCountsTheClientTheHeaderNamesNotTheBalancer` now expects the 429 (red first); `TlsServerProxyProtocol.AClientOverItsLimitIsClosedWithoutACleartextAnswer` guards the TLS side. Evidence: full dev suite 1767 of 1767; gates and clang-tidy on `wsrv_server` clean.
 
 ## Next
 
-1. R3, R4, and the last R5 item (the weekly fuzz run and a PHP `Frame::decode` target, which depend on PR #141).
+1. Release 1.3.0 after R3 and R4 (owner, 2026-12-24); before it, the last R5 item (weekly fuzz run on `develop`, a PHP `Frame::decode` fuzz target). After every release update the site in `../wsrv_website`.
 2. Release 1.3.0 once enough has landed (owner's call); then the Hashnode article.
 3. When PR #141 lands: its fuzz-long workflow needs the three new targets in its list.
 4. Small follow-up found by the R2 review: `wsrvd`'s `--config` reader (`read_config_file`, `apply_file_text`) accepts NUL and other control bytes anywhere in the file. Address values are now safe (`parse_endpoint` refuses NUL), but the file as a whole could be refused with a line number instead.
