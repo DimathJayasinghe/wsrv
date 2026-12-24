@@ -46,6 +46,8 @@ else()
 endif()
 wsrv_add_fuzzer(fuzz_ipc_frame fuzz_ipc_frame.cpp wsrv::ipc)
 wsrv_add_fuzzer(fuzz_handshake_blob fuzz_handshake_blob.cpp wsrv::capi)
+# What a peer's bytes can do to a log line (ADR-0037 and amendment A1): audit roadmap P1.4.
+wsrv_add_fuzzer(fuzz_log_line fuzz_log_line.cpp wsrv::base)
 
 # permessage-deflate inflater (ADR-0020): zlib behind IMessageInflater, fed hostile bytes.
 if(WSRV_ENABLE_DEFLATE)

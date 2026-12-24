@@ -41,7 +41,7 @@ fixes are made here.
 - **Operations built in:** Prometheus metrics, `/healthz` and `/readyz`, graceful shutdown, and a
   [deployment guide](docs/DEPLOYMENT.md) (Docker, Compose, systemd, Kubernetes, reverse proxies).
 - **Tested hard:** Autobahn|Testsuite (517 cases, 0 failed, also over `wss://`), the whole suite under
-  ASan, UBSan and TSan, and 18 fuzz targets. [What was checked, and how to check it yourself](docs/EVIDENCE.md).
+  ASan, UBSan and TSan, and 19 fuzz targets. [What was checked, and how to check it yourself](docs/EVIDENCE.md).
 
 ```
 browser ──WebSocket──▶ wsrvd (C++: sockets, TLS, limits, rooms) ──Unix socket──▶ your PHP worker

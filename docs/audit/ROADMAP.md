@@ -49,7 +49,7 @@ Each item below lists: the problem, who it helps, evidence, the proposal, cost, 
 - **Proposal:** a scheduled (weekly) CI job that runs each target for 10 minutes from the committed corpus and uploads any crash; apply to OSS-Fuzz when the project is ready for its disclosure rules. Add targets for what has none: `client_address` (a forwarded-for header parser fed by a trusted proxy), `is_valid_host_header`, `parse_ip_net`, and the PHP `Frame::decode` through `php-fuzzer` or a simple mutator.
 - **Cost:** small to medium; CI minutes are the constraint. **Done when:** the job exists and its first run is green.
 
-### P1.5 One honest "delivery semantics" page
+### P1.5 One honest "delivery semantics" page (done: [docs/DELIVERY.md](../DELIVERY.md); linking it from the README is the owner's call)
 
 - **Problem:** at-most-once, no replay, no ordering across publishers: these are in LIMITATIONS now but a developer reads the README. A reviewer who finds a lost message after a reconnect should have been told.
 - **Proposal:** move [LIMITATIONS section 1](LIMITATIONS.md#1-delivery-semantics-read-this-before-you-design-on-wsrv) to `docs/DELIVERY.md` and link it from GETTING_STARTED. The owner decides whether it is linked from the README (see the owner's rule on how the README talks).

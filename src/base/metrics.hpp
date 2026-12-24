@@ -42,6 +42,26 @@ enum class Metric : std::uint8_t {
     ClosePolicy,
     CloseAbnormal,
     CloseOther,
+    // wsrv_close_code_total{code}: the exact code the connection ended with (roadmap P1.2: "why did
+    // this client leave"). A closed set: the RFC 6455 codes, one bucket for the application range
+    // 3000-4999 and one for anything else, so a peer's choice of code cannot create a series.
+    CloseCode1000,
+    CloseCode1001,
+    CloseCode1002,
+    CloseCode1003,
+    CloseCode1005,
+    CloseCode1006,
+    CloseCode1007,
+    CloseCode1008,
+    CloseCode1009,
+    CloseCode1010,
+    CloseCode1011,
+    CloseCode1012,
+    CloseCode1013,
+    CloseCode1014,
+    CloseCode1015,
+    CloseCodeApplication,
+    CloseCodeOther,
     // single series
     SlowConsumerDrops,
     // wsrv_accept_errors_total{errno}

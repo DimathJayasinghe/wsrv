@@ -27,7 +27,7 @@ wsrv is a better-engineered project than its age suggests, and the audit's hones
 | PHP | `php tests/run.php`: 251 tests before, 254 after (host PHP 8.5.4, container 8.3.6) | passed |
 | Research | ten web searches; no downloads, no image pulls | [INDUSTRY_RESEARCH](INDUSTRY_RESEARCH.md), with its limits stated |
 
-**Not run, and why:** Autobahn and `testssl.sh` (each needs a large download, which this audit did not start without being asked), MemorySanitizer, CodeQL, and the cross-product benchmark (it builds Workerman, Swoole and Reverb images). The project's own results for those are in [EVIDENCE](../EVIDENCE.md) and were not re-verified.
+**Run after the owner's go-ahead (2026-12-15):** Autobahn plain and over `wss://` (1,021 OK, the same seven documented NON-STRICT cases, 0 failed, both) and `testssl.sh` pinned to the project's commit (A+, score 96): both reproduce [EVIDENCE](../EVIDENCE.md). **Still not run:** MemorySanitizer and CodeQL. The cross-product benchmark is in [IMPLEMENTATION_REPORT](IMPLEMENTATION_REPORT.md).
 
 ## 3. The architecture, as it actually is
 

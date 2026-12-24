@@ -263,6 +263,7 @@ ADR-0023. Counters live in one bank per loop (relaxed atomics, no lock) and are 
 | `wsrv_connections_total{result}` | counter | done: `accepted`, `rejected_global_cap` (also a loop too overloaded to take a client), `rejected_ip_connections`, `rejected_ip_rate`, `rejected_ip_table`, `rejected_buffer_budget`, `rejected_proxy_untrusted` and `rejected_proxy_header` (a `proxy_protocol` port, section 1.2.4), `handshake_failed` |
 | `wsrv_messages_total{direction,type}` | counter | done: `in`/`out` x `text`/`binary` (a streamed message counts when it starts) |
 | `wsrv_bytes_total{direction}` | counter | done: bytes at the socket (ciphertext under TLS); `out` counts bytes the transport accepted |
+| `wsrv_close_code_total{code}` | counter | done (1.3.0, roadmap P1.2): the same closes by their exact code: `1000` to `1015` (without 1004), `application` (3000-4999) and `other`; 1005, 1006 and 1015 mean no Close frame arrived. A closed set, so a peer cannot create a series. "Why did my users leave" is a `rate()` of these |
 | `wsrv_close_total{class}` | counter | done: `normal` (1000, 1001), `protocol_error` (1002, 1003, 1007, 1009, 1010), `policy` (1008), `abnormal` (no Close frame: 1005, 1006, 1015), `other` (1011-1014 and application codes) |
 | `wsrv_slow_consumer_drops_total` | counter | done: slow-consumer close (1008) plus write-stall drops |
 | `wsrv_accept_errors_total{errno}` | counter | done: `emfile` (out of descriptors, the reserve-fd trick ran), `other` |
