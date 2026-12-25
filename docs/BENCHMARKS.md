@@ -6,6 +6,9 @@ shows the numbers, what they do and do not mean, and the three bugs the benchmar
 itself. The harness is in [`bench/compare/`](../bench/compare/README.md); you can run it on your own
 machine, and you should: these numbers are one laptop's, not a promise.
 
+The wsrv in these runs was built from commit `c460f79` (2026-11-24), shortly before 1.0.0. The comparison
+has not been repeated on a later release.
+
 ## The short version
 
 - **With four CPUs, wsrv is ahead.** Echo: 1.5 to 1.8 times the messages per second of Workerman and

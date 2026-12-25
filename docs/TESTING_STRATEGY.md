@@ -11,7 +11,7 @@ Goal: make protocol bugs and memory-safety bugs structurally hard to ship. Proto
 | Contract | Typed test suites | Every `ITransport`/`IPoller`/`IHandshakeRule` impl passes same suite | ~5 % | Every commit |
 | Integration | Real loopback sockets, in-process server | Handshake→echo→close, limits, timeouts, backpressure, shutdown, fault injection | ~10 % | Every PR |
 | Conformance | Autobahn|Testsuite (docker) | Whole RFC 6455/7692 behaviour over ws and wss | — | Every PR to main + nightly |
-| Fuzz | libFuzzer (+AFL++ nightly) with ASAN/UBSAN | Parsers and `ProtocolSession` | — | 60 s/PR, ≥ 1 h nightly |
+| Fuzz | libFuzzer with ASAN/UBSAN | Every parser of outside input and `ProtocolSession` | — | 5 s per target per change, 10 min per target weekly |
 | Soak / chaos | Custom load generator | 24 h churn, random disconnects, slow peers | — | Weekly / pre-release |
 | Performance | Google Benchmark + custom load tool | Micro (parser, masker, UTF-8) and macro (echo, fan-out) | — | Nightly, regression gate |
 
@@ -47,12 +47,11 @@ Goal: make protocol bugs and memory-safety bugs structurally hard to ship. Proto
 
 ## 5. Fuzzing
 
-Targets (`tests/fuzz/`): `http_request`, `frame_parser`, `protocol_session`(structure-aware: sequences of frames with random flags/lengths/fragmentation), `utf8`, `base64`, `deflate_session`, `config_parser`.
+Targets (`tests/fuzz/`): 19, listed in [BUILD_AND_TOOLING.md](BUILD_AND_TOOLING.md) section 5.1: every parser that reads bytes from outside (HTTP, frames, PROXY header, `X-Forwarded-For` and `Forwarded`, Host, IPC, TLS, deflate), plus the session as a whole.
 
 - Built with `-fsanitize=fuzzer,address,undefined`; invariants asserted inside harness (e.g. consumed ≤ input, output bounded by limits, no event after Closed).
-- CI runs each target for 5 seconds per change (a smoke test). Before a release, or after a change to a parser, run the `fuzz-long` workflow (weekly, and by hand) (`.github/workflows/fuzz-long.yml`): every target for as many seconds as you give it, new inputs to a scratch directory (never the committed corpus), any crash kept as an artifact.
+- CI runs each target for 5 seconds per change (a smoke test); a crash fails CI. The `fuzz-long` workflow (`.github/workflows/fuzz-long.yml`) runs every week for 10 minutes a target. Before a release, or after a change to a parser, start it by hand: every target for as many seconds as you give it, new inputs to a scratch directory (never the committed corpus), any crash kept as an artifact.
 - Dictionaries for HTTP tokens and WS opcodes; seed corpus from Autobahn traffic captures and golden scripts.
-- CI: 60 s per target per PR; nightly 1 h each with corpus minimisation and persistent corpus artifact. Crash ⇒ CI fails, repro attached.
 - Optional: OSS-Fuzz onboarding after 1.0.
 
 ## 6. Conformance (Autobahn)
@@ -86,6 +85,8 @@ Leak and fd-leak checks: integration tests assert open-fd count and RSS stabilit
 
 ## 10. CI gating matrix
 
+There is no nightly pipeline yet; that column is the target. Today fuzzing also runs weekly, Autobahn is run by hand before a release, and coverage and the soak by hand when asked for; none of the three is in CI ([EVIDENCE.md](EVIDENCE.md)).
+
 | Stage | PR | main | nightly | release |
 |---|---|---|---|---|
 | Build GCC + Clang, warnings=errors | ✔ | ✔ | ✔ | ✔ |
@@ -93,7 +94,7 @@ Leak and fd-leak checks: integration tests assert open-fd count and RSS stabilit
 | Unit + contract + property | ✔ | ✔ | ✔ | ✔ |
 | ASAN/UBSAN, TSAN | ✔ | ✔ | ✔ | ✔ |
 | Integration | ✔ | ✔ | ✔ | ✔ |
-| Fuzz smoke (60 s) | ✔ | ✔ | long | long |
+| Fuzz smoke (5 s per target) | ✔ | ✔ | long | long |
 | Autobahn | quick subset | full | full | full (+wss, deflate) |
 | Coverage thresholds | — | — | — | on demand: `tools/coverage.sh` |
 | MSAN, `-fanalyzer`, cppcheck | — | — | ✔ | ✔ |

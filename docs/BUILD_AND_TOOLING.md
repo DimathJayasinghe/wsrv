@@ -95,7 +95,7 @@ cd build/fuzz && ctest -L fuzz-regression                      # replay the comm
 ./tests/fuzz/fuzz_utf8 ../../tests/fuzz/corpus/utf8 -max_total_time=60   # real fuzzing; writes crash-* on failure
 ```
 
-Targets: `fuzz_utf8`, `fuzz_base64`, `fuzz_sha1`, `fuzz_http_request`, `fuzz_publish_request`, `fuzz_admin_http`, `fuzz_handshake`, `fuzz_frame_parser`, `fuzz_message_pipeline` (properties asserted inside each harness). Every crashing input must be added to `tests/fuzz/corpus/<target>/` together with its fix. Toolchain traps (documented in `tests/fuzz/CMakeLists.txt`): Ubuntu's libFuzzer runtime is built against libstdc++ while our Clang builds use libc++, and the Clang driver rewrites `-lstdc++` into `-lc++` under `-stdlib=libc++`, so the fuzz executables link `-l:libstdc++.so.6` with `--no-as-needed`. CI (`clang` job) builds the targets, replays the committed corpora (`ctest -L fuzz-regression`) and fuzzes each target for 5 s per run. This is a deliberate reduction of the 60 s per target in TESTING_STRATEGY §5 / ADR-0008 to keep CI cheap; longer runs belong in a nightly job, which does not exist yet.
+Targets (19): `fuzz_utf8`, `fuzz_base64`, `fuzz_sha1`, `fuzz_http_request`, `fuzz_host_header`, `fuzz_publish_request`, `fuzz_admin_http`, `fuzz_handshake`, `fuzz_handshake_blob`, `fuzz_frame_parser`, `fuzz_message_pipeline`, `fuzz_session`, `fuzz_inflate`, `fuzz_ipc_frame`, `fuzz_tls_server`, `fuzz_proxy_header`, `fuzz_client_address`, `fuzz_ip_net`, `fuzz_log_line` (properties asserted inside each harness). Every crashing input must be added to `tests/fuzz/corpus/<target>/` together with its fix. Toolchain traps (documented in `tests/fuzz/CMakeLists.txt`): Ubuntu's libFuzzer runtime is built against libstdc++ while our Clang builds use libc++, and the Clang driver rewrites `-lstdc++` into `-lc++` under `-stdlib=libc++`, so the fuzz executables link `-l:libstdc++.so.6` with `--no-as-needed`. CI (`clang` job) builds the targets, replays the committed corpora (`ctest -L fuzz-regression`) and fuzzes each target for 5 s per run. This is a deliberate reduction of the 60 s per target in TESTING_STRATEGY §5 / ADR-0008 to keep CI cheap; the `fuzz-long` workflow gives every target 10 minutes each week, or as long as you ask when you start it by hand.
 
 ## 6. CI pipeline (GitHub Actions)
 
@@ -103,8 +103,13 @@ Targets: `fuzz_utf8`, `fuzz_base64`, `fuzz_sha1`, `fuzz_http_request`, `fuzz_pub
 
 | Workflow | Runs when | Jobs | Measured |
 |---|---|---|---|
-| `ci.yml` | push to `main` and PRs, **except** docs-only changes (`docs/**`, `*.md`, `LICENSE`) | `gcc`: quality gates + `dev` + `release`; `clang`: `dev-clang` + `tsan` + `tidy` | ~2.3 billed minutes |
+| `ci.yml` | push to `main` and PRs, **except** docs-only changes (`docs/**`, `*.md`, `LICENSE`) | `gcc`: quality gates + `dev` + `release`; `clang`: `dev-clang` + `tsan` + the fuzz smoke; `clang-tidy` | ~2.3 billed minutes at M0 |
 | `image.yml` | only when `docker/**`, `docker-compose.yml` or the dev-env action change | builds the dev image and runs a build + test inside it | ~1.5 min, rarely |
+| `container.yml` | the daemon, the core or its image change | builds the `wsrvd` image and checks a real container: health, logs, TCP IPC, `examples/host-worker` | |
+| `kubernetes.yml` | the manifest, the daemon or the core change | applies `deploy/kubernetes` to a kind cluster and does a rolling restart | |
+| `php.yml`, `macos.yml`, `windows.yml` | the PHP or JavaScript client changes (`php.yml` also for the C ABI, the IPC code and the daemon) | the client tests: on Linux with PHP 8.2 and the latest, against a real daemon; on macOS and Windows against a stand-in | |
+| `fuzz-long.yml` | weekly (Sundays), or by hand | every fuzz target for 10 minutes, and the PHP frame decoder | |
+| `release.yml` | a `v*` tag | builds, scans, signs and publishes the image, the binaries and the SBOM (SPDX) | |
 
 Why it looks like this: the first version built the Docker dev image in each of five jobs and billed ~19 minutes, ~16 of them image builds, for 16–35 s of real work per job. Now CI uses the runner's preinstalled GCC/Clang/CMake/Ninja (only libc++ and clang-tidy are installed), runs few jobs (each job pays runner start-up), skips changes that cannot affect the build, and rebuilds the image only when it can have changed. Trade-off: CI is not byte-identical to the dev container (runner GCC 13/14 vs container GCC 14.2); the CMake version floors and the `image.yml` check bound that risk. Reproduce a CI job locally with `tools/ci-run.sh '<command>'` (runs inside the dev image).
 
@@ -117,11 +122,11 @@ Further savings when builds grow: cache ccache across runs (`actions/cache` keye
 1. **lint** — format, tidy (changed files), banned functions, include graph, markdown/link check, license headers.
 2. **build-test matrix** — {gcc-13, gcc-latest, clang-17+} × {debug+asan-ubsan, release}.
 3. **tsan** — threaded suites.
-4. **fuzz-smoke** — 60 s per target.
+4. **fuzz-smoke** — 60 s per target (today 5 s per change, plus the weekly `fuzz-long`).
 5. **autobahn** — docker, quick subset on PR / full on main.
 6. **coverage** — upload, enforce thresholds (today: `tools/coverage.sh`, run on demand inside the dev container).
-7. **nightly** — long fuzz, MSAN, cppcheck, `-fanalyzer`, benchmarks, soak (weekly).
-8. **release** — tag → build artifacts, SBOM (CycloneDX), checksums, signature, changelog.
+7. **nightly** — long fuzz (today weekly), MSAN, cppcheck, `-fanalyzer`, benchmarks, soak (weekly).
+8. **release** — built: `release.yml` (6.1).
 
 Caching: ccache + CMake build dir keyed by compiler/preset. CI images pinned by digest.
 

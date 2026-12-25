@@ -116,7 +116,7 @@ Rules:
 ## 11. Dependencies
 
 - Core: standard library only. Optional: OpenSSL (TLS), zlib (deflate). Test-only: GoogleTest, Google Benchmark, libFuzzer/AFL++, Autobahn.
-- New dependency = ADR + license check + pinned version + justification versus writing 100 lines ourselves. See [BUILD_AND_TOOLING.md](BUILD_AND_TOOLING.md#dependency-policy).
+- New dependency = ADR + license check + pinned version + justification versus writing 100 lines ourselves. See [BUILD_AND_TOOLING.md](BUILD_AND_TOOLING.md#7-dependency-policy).
 
 ## 12. Examples
 
