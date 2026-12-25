@@ -106,7 +106,7 @@ Each milestone is *done* only when its exit criteria and the global Definition o
 
 ## 9. Quality gates (summary)
 
-Compiler warnings as errors · clang-tidy · clang-format · unit + integration tests · ASAN/UBSAN · TSAN (threaded) · fuzz smoke (60 s per target per PR, long runs nightly) · Autobahn · coverage thresholds · dependency/license check. Detail: [TESTING_STRATEGY.md](TESTING_STRATEGY.md), [BUILD_AND_TOOLING.md](BUILD_AND_TOOLING.md).
+Compiler warnings as errors · clang-tidy · clang-format · unit + integration tests · ASAN/UBSAN · TSAN (threaded) · fuzz smoke (5 s per target per change, 10 minutes each weekly) · Autobahn · coverage thresholds · dependency/license check. Detail: [TESTING_STRATEGY.md](TESTING_STRATEGY.md), [BUILD_AND_TOOLING.md](BUILD_AND_TOOLING.md).
 
 ## 10. Open questions (owner decision needed)
 

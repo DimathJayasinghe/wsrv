@@ -8,7 +8,7 @@ Small, well-bounded tasks that need no deep knowledge of the core (each has an a
 - PHP: tests for `Wsrv\Install\LibraryInstaller` over a real local HTTPS server, a `Wsrv\Embedded\Server` example with TLS (`bindings/php`).
 - Edge cases: pick a row of `docs/PROTOCOL_EDGE_CASES.md` marked "later" and write its failing test first.
 - Tooling: musl (Alpine) build in CI, or a macOS `IPoller` design note (ADR first).
-- Bindings: a second language over the C ABI (`include/wsrv/wsrv.h`, `examples/echo_c` is the reference consumer).
+- Bindings: a second language over the C ABI (`include/wsrv/wsrv.h`, `examples/echo_c` is the reference consumer). Or a worker client for `wsrvd` in another language: `tests/conformance` checks one against a fake daemon and the real one.
 Open an issue before starting so nobody duplicates it.
 
 ## Workflow
