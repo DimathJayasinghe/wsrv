@@ -146,7 +146,7 @@ None of them has an "off" value; a refused value changes nothing and `wsrv_confi
 
 ```
 ts=2026-11-26T12:00:00.123Z level=info event=listening msg="server: websocket listening on port 8080"
-ts=2026-11-26T12:00:07.884Z level=warn event=origin_refused conn=17 msg="handshake refused: the Origin header is not allowed"
+ts=2026-11-26T12:00:07.884Z level=warn event=origin_refused conn=604119873231 msg="handshake refused: the Origin header is not allowed"
 ts=2026-11-26T12:00:09.001Z level=warn event=ip_limit suppressed=412 msg="server: per-IP limit reached, refusing clients"
 ```
 
@@ -157,7 +157,7 @@ ts=2026-11-26T12:00:09.001Z level=warn event=ip_limit suppressed=412 msg="server
 | `ts` | RFC 3339, UTC, milliseconds |
 | `level` | `error`, `warn`, `info` or `debug` |
 | `event` | a stable name (section 2.3): match on this in alerts, not on the text |
-| `conn` | the connection number, to follow one connection through its lines; absent when the line is not about one (the same number the application sees as the connection id). Since the audit release each daemon run starts counting at a random point in [1, 2^40] (so the first connection is not `conn=1` and a number is not reused by the next run; ADR-0044), set `first_connection_id` to start elsewhere |
+| `conn` | the connection number, to follow one connection through its lines; absent when the line is not about one (the same number the application sees as the connection id). Since 1.2.0 each daemon run starts counting at a random point in [1, 2^40] (so the first connection is not `conn=1` and a number is not reused by the next run; ADR-0044), set `first_connection_id` to start elsewhere |
 | `peer` | the client address, **only with `log_peer`** (section 2.2) |
 | `suppressed` | present when the line stands for more than one: how many of this event were held back since the last line (section 2.4) |
 | `dropped` | present when earlier lines could not be written (section 2.4) |

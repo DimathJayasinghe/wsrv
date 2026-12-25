@@ -114,7 +114,7 @@ php bindings/php/examples/embedded_echo.php --port 8080 --allow-missing-origin  
 php bindings/php/examples/chat/main.php --port 9002 --allow-missing-origin         # chat rooms
 ```
 
-Connect a WebSocket client to `ws://127.0.0.1:8080/` (the echo) or `ws://127.0.0.1:9002/` (send `join lobby`, then `say lobby hello`). `--allow-missing-origin` is for command-line clients, which send no `Origin`; a browser page needs `--allow-origin` instead. The chat is `examples/chat/Chat.php`, about 150 lines, in the text protocol of the C++ `examples/chat`; PHP has no broker yet, so it keeps the rooms itself and owns every bound (lesson 39).
+Connect a WebSocket client to `ws://127.0.0.1:8080/` (the echo) or `ws://127.0.0.1:9002/` (send `join lobby`, then `say lobby hello`). `--allow-missing-origin` is for command-line clients, which send no `Origin`; a browser page needs `--allow-origin` instead. The chat is `examples/chat/Chat.php`, about 150 lines, in the text protocol of the C++ `examples/chat`; the embedded server has no rooms yet (the sidecar does, see above), so it keeps them itself and owns every bound (lesson 39).
 
 ## Embedded mode (FFI, PHP CLI only)
 

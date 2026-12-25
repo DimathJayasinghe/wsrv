@@ -8,7 +8,7 @@ browser ──WebSocket──▶ wsrvd ──Unix socket (or TCP, 1.1)──▶ 
 controller / queue job ──HTTP POST /publish (token)
 ```
 
-Pick the path that matches what you have. Every path ends with something you can see working. This guide describes wsrv 1.1; the quickstart uses the 1.1 image (the compose default; it needs 1.1 because it makes the token with `--generate-token`), section 5 needs the 1.1 image and `wsrv/client` 1.1, and everything else also works on 1.0.
+Pick the path that matches what you have. Every path ends with something you can see working. This guide describes wsrv 1.3; the quickstart uses the 1.3.0 image (the compose default; it needs 1.1 or newer because it makes the token with `--generate-token`), section 5 needs 1.1 or newer of both the image and `wsrv/client`, and everything else also works on 1.0.
 
 | You have | Go to | You end with | Time |
 |---|---|---|---|
@@ -104,7 +104,7 @@ The full API (events, authentication hook, rooms, supervisor): [bindings/php/REA
 
 [docs/LARAVEL.md](LARAVEL.md) is a complete guide: install, config, a **one-time ticket** so only logged-in users can connect, an Artisan worker that decides who may join which room, publishing from controllers and queued jobs, and the browser side.
 
-**Two ways.** The guide above is for your own rooms and join messages: you call `Wsrv\Publisher` yourself. If you want `broadcast(new Event)`, `Broadcast::channel()` and Laravel Echo, use [docs/LARAVEL_ECHO.md](LARAVEL_ECHO.md) (the `wsrv` broadcasting driver and `php artisan wsrv:echo`, planned for 1.2); one daemon serves one of the two at a time.
+**Two ways.** The guide above is for your own rooms and join messages: you call `Wsrv\Publisher` yourself. If you want `broadcast(new Event)`, `Broadcast::channel()` and Laravel Echo, use [docs/LARAVEL_ECHO.md](LARAVEL_ECHO.md) (the `wsrv` broadcasting driver and `php artisan wsrv:echo`, since wsrv 1.1); one daemon serves one of the two at a time.
 
 **Honest scope of the ticket guide.** The wsrv calls in the guide are covered by the package's tests, including a run against a real daemon; the Laravel glue was tried by hand against Laravel 13 and is not in CI.
 
@@ -169,7 +169,7 @@ It is not on npm yet, and it is outside the 1.x stability promise. Options, even
 
 ## 7. Another language
 
-`wsrvd` speaks a small, documented binary protocol over a Unix socket or TCP ([docs/IPC_PROTOCOL.md](IPC_PROTOCOL.md)), and the engine is also a C library with a stable ABI ([docs/BINDINGS.md](BINDINGS.md), `examples/echo_c`). PHP has a worker client (`wsrv/client`); a Node or Python worker client does not exist yet. The JavaScript client is for the browser side (it speaks WebSocket), not for writing a worker. A client is mostly framing, and the protocol document lists every frame and the rules a client must keep.
+`wsrvd` speaks a small, documented binary protocol over a Unix socket or TCP ([docs/IPC_PROTOCOL.md](IPC_PROTOCOL.md)), and the engine is also a C library with a stable ABI ([docs/BINDINGS.md](BINDINGS.md), `examples/echo_c`). PHP has a worker client (`wsrv/client`); a Node or Python worker client does not exist yet. The JavaScript client is for the browser side (it speaks WebSocket), not for writing a worker. A client is mostly framing, and the protocol document lists every frame and the rules a client must keep. To check one you wrote, run the [conformance suite](../tests/conformance/README.md): it tests a client against a fake daemon and against the real one.
 
 ## 8. Before you go to production
 
